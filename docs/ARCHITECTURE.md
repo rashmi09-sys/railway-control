@@ -1,0 +1,96 @@
+# Architecture
+
+One Next.js app, one process, no database. About 2,000 lines of TypeScript (excluding comments and blank lines) and 590 of CSS, in four layers: transport, domain operations, coordination, UI. The one file worth reading first is `src/server/controller.ts`.
+
+```
+ Browser                                  This app (one Railway service, 1 replica)                 Railway
+ ───────                                  ──────────────────────────────────────────                ───────
+ ControlPanel ──┐                          app/api/state      GET  ─┐
+ useControlState│  fetch, same-origin      app/api/container  POST ─┤   guardMutation
+   · polls at   ├─ cookie (HttpOnly,  ───▶ app/api/session    POST ─┘   (session + Origin)
+     nextPollMs │   SameSite=Strict)                │
+   · drops stale│                                   ▼
+     responses  │                          server/controller.ts  ◀── the one stateful object
+   · one action │                            · read cache (2.5s) + single in-flight read
+     in flight  │                            · write lock + pending operation
+                │                            · reconcile ambiguous writes
+                │                            · timeline + audit ring buffer
+                │                                   │ derivePhase()  (domain/phase.ts, pure)
+                │                                   ▼
+                │                          server/railway/operations.ts  4 fixed GraphQL documents + parsers
+                │                          server/railway/client.ts      errors → typed RailwayApiError
+                │                          server/railway/transport.ts   fetch + Project-Access-Token ──────▶ backboard.railway.com
+                │                                     (or mock.ts in RAILWAY_MODE=mock)                   /graphql/v2
+                ◀── ControlState JSON (no secrets, by construction)
+```
+
+## The server/client boundary
+
+The browser can do exactly four things: read state, start, stop with a confirmed deployment ID, and sign in or out. It never sends GraphQL, project/service IDs, or images. Those come from server config. `import "server-only"` makes any accidental client import of server modules a build error. `npm run check:bundle` then greps the shipped JavaScript for the auth header name, the API host, the operation names and the token value.
+
+## GraphQL operations
+
+Every document is validated against Railway's schema in `tests/schema.test.ts`.
+
+| Operation | Kind | Used for |
+|---|---|---|
+| `ControlState` | query | `serviceInstance { serviceName source.image domains activeDeployments }` plus the 10 most recent `deployments`, in one request per poll |
+| `ControlNames` | query | Project and environment names, fetched once. Failure is tolerated, because a narrow token might not read them. |
+| `ControlStart` | mutation | `serviceInstanceDeployV2(environmentId, serviceId): String!`. Returns the new deployment ID, which we track. |
+| `ControlStop` | mutation | `deploymentRemove(id): Boolean!` on the deployment the user confirmed |
+
+`activeDeployments` is merged into the recent list because the deployment actually serving might be older than the 10 most recent (for example, after several failed attempts).
+
+## State transitions
+
+What the user sees is a pure function, `derivePhase(observation, pending)`:
+
+```
+                 Start (mutation accepted)
+   stopped ─────────────────────────────▶ starting ──SUCCESS──▶ running
+     ▲  ▲   "Start requested" until the     │  INITIALIZING/QUEUED/   │
+     │  │   returned ID is listed           │  BUILDING/DEPLOYING…    │ Stop (confirmed,
+     │  │                                   │                         │ mutation accepted)
+     │  └──── start again ◀── failed ◀──FAILED                        ▼
+     │                    ◀── crashed ◀──CRASHED (after running)   stopping
+     │                                                      "Stop requested" → REMOVING
+     └───────────────────────────────── REMOVED ◀───────────────────┘
+
+   Any write that gets no clear answer ──▶ reconciling (all actions blocked)
+        ├─ a read shows it landed  ──▶ track it as accepted
+        └─ 30s of reads show nothing ──▶ clear, actions re-enabled (never auto-retried)
+```
+
+Rules that keep the UI honest:
+
+1. **A pending operation can only add caution.** It can show "requested" and block actions. It can never produce *Running* or *Stopped*; only a Railway status can.
+2. **Pending resolves only on reads that started after the write returned.** Each write bumps an epoch. A read that began earlier can't see the write's effect, so it isn't allowed to conclude anything about it.
+3. **Before every write, read fresh and re-derive.** The browser's view might be stale. The server decides from Railway's current answer and returns 409 with the current state if the action no longer makes sense.
+4. **Stop carries the deployment ID the user confirmed.** If something else is running now, we refuse rather than stop the wrong thing.
+
+## API budget
+
+Hobby allows 1,000 requests/hour, so polling is shaped by that limit:
+
+- Reads are cached for 2.5s and coalesced: any number of tabs produce at most one upstream request per window.
+- The server suggests `nextPollMs`: 3s during a transition, 20s at rest, and *until `Retry-After`* when rate-limited.
+- The browser stops polling while the tab is hidden and resumes immediately when it's visible again.
+- At rest with one tab that's about 180 requests/hour. A full start→stop cycle adds about 30. With no tab open it makes zero, because nothing polls in the background.
+
+## Trade-offs
+
+| Chose | Over | Because |
+|---|---|---|
+| In-memory lock and pending op | Redis/Postgres | One replica (pinned in `railway.json`). Cross-process safety comes from "read fresh, refuse if busy" before every write; see Limitations. |
+| Polling | GraphQL subscriptions (`deployment(id)` exists) | A subscription needs a long-lived websocket from server to Railway, plus a fan-out channel to browsers. Polling at 3s is indistinguishable for a minute-long deploy and is far easier to make correct. |
+| Hand-written response parsers | GraphQL codegen | Four documents. Codegen would add a build step and more dependencies than application code. Instead, documents are validated against the real schema in tests. |
+| Passphrase and HMAC cookie | Railway OAuth | Single owner. A half-built OAuth flow would be less secure than a well-built passphrase. |
+| Plain CSS with tokens | Tailwind or a component kit | One screen. About 590 lines of CSS that read top to bottom. |
+
+## Limitations
+
+- **One process.** Two replicas would each have their own lock. Reconciliation narrows the race, but two simultaneous Starts on two replicas could still both pass the "is anything running?" check. The fix, if it ever mattered, is a lock in a shared store (a Postgres advisory lock), not more cleverness here.
+- **The audit trail lives in memory.** It survives page reloads but not restarts. Structured `{"evt":"audit"}` lines in Railway's logs are the durable copy.
+- **The timeline only shows observed statuses.** A status that lasts less than a poll interval doesn't appear. This is deliberate and noted under the rail.
+- **Reachability means this server can reach the domain**, not that it's reachable from everywhere.
+- **No cancel for an in-progress build.** Stop is offered only for Active, Sleeping or Crashed deployments.
