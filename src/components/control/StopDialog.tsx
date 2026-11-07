@@ -42,7 +42,7 @@ export function StopDialog({ open, serviceName, deploymentId, deployment, image,
         Stop {serviceName}?
       </h2>
       <div id="stop-body" className={styles.body}>
-        <p>Railway will remove this deployment. The container shuts down and the public URL stops responding.</p>
+        <p>Railway removes this deployment: the container shuts down and its URL stops responding.</p>
         <div className={styles.target}>
           <div className={styles.targetTop}>
             {deployment && <RawStatus status={deployment.status} />}
@@ -62,7 +62,7 @@ export function StopDialog({ open, serviceName, deploymentId, deployment, image,
             <strong>Kept:</strong> the service, its settings, variables and domain.
           </li>
           <li>
-            <strong>Undo:</strong> press Start to deploy the same image again.
+            <strong>Undo:</strong> press Start to deploy it again.
           </li>
         </ul>
       </div>

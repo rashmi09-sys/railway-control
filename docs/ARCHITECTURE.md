@@ -18,7 +18,7 @@ Read `src/server/controller.ts` first, then `src/domain/phase.ts`.
 | HTTP | `app/api/*/route.ts`, `server/http.ts`, `server/session.ts` | Session, origin check, body limits, command parsing. |
 | UI state | `components/useControlState.ts` | Polling loop, deadlines, version ordering, action dispatch. |
 | Presentation | `components/presentation.ts` | Pure: labels, tones, freshness, why a button is unavailable. |
-| UI | `components/control/*`, `components/ui/*` | A workspace: ServiceHeader, ServicePanel (state, action, progress), Deployments (Railway's list), Activity (this app's log), Inspector (details). Composed from seven primitives: Button, StatusPill, RawStatus, Section, Callout, CopyId, Time. See UI-DESIGN.md. |
+| UI | `components/control/*`, `components/ui/*` | Railway-style workspace: ServiceNode on a dot-grid canvas, and ServicePanel (name, action, status line) with Deployments / Activity / Details tabs. Composed from six primitives: Button, StatusPill, RawStatus, Callout, CopyId, Time. See UI-DESIGN.md. |
 
 ## Diagram
 

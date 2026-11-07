@@ -1,17 +1,17 @@
+/* Railway's banners: tinted fill, radius 6, padding 12-16px (measured on "Limited Access"). */
 .callout {
   --c: var(--warn);
   --bg: var(--warn-soft);
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px 16px;
-  padding: 12px 14px;
-  border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
-  border-radius: var(--r-md);
+  padding: 14px 16px;
+  border-radius: 6px;
   background: var(--bg);
 }
-.err { --c: var(--err); --bg: var(--err-soft); }
+.err { --c: var(--err); --bg: var(--err-soft); box-shadow: inset 0 0 0 1px var(--err-border); }
 .warn { --c: var(--warn); --bg: var(--warn-soft); }
 .pending { --c: var(--pending); --bg: var(--pending-soft); }
 
@@ -23,11 +23,12 @@
 }
 .title {
   font-weight: 600;
-  color: var(--text);
+  font-size: var(--t-md);
+  color: var(--c);
 }
-/* A callout that is just one sentence reads as text, not a heading. */
 .callout[data-sentence] .title {
-  font-weight: 450;
+  font-weight: 500;
+  font-size: var(--t-sm);
 }
 .text {
   color: var(--text-2);

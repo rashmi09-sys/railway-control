@@ -1,6 +1,10 @@
 # Railway product study (for the UI pass)
 
-## What I could and couldn't access
+## Update: the dashboard was inspected later
+
+After this study, the owner signed in and the dashboard was inspected directly, read-only. The measured values are in [RAILWAY-UI-TOKENS.md](RAILWAY-UI-TOKENS.md), and they supersede the "couldn't access" notes below.
+
+## What I could and couldn't access (at the time)
 
 - **I could not inspect the Railway dashboard.** It needs a signed-in account, and this sandbox has none.
 - **I could not view any of Railway's screenshots.** The images are hosted on `res.cloudinary.com` and `cms.railway.com`. The sandbox's network refuses those hosts, and the web-fetch tool returns an error for image URLs. I know the screenshots exist, and their captions are listed below, but I have not seen them.

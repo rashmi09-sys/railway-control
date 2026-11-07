@@ -1,6 +1,5 @@
 import type { Station } from "@/domain/rail";
 import { clock, duration } from "../format";
-import { CopyId } from "../ui/CopyButton";
 import { Elapsed } from "../ui/Time";
 import styles from "./Lifecycle.module.css";
 
@@ -10,28 +9,18 @@ import styles from "./Lifecycle.module.css";
  * later ones how long after it they were seen. The dashed stage is what
  * Railway should report next, and says it hasn't been seen.
  */
-export function Lifecycle({ stations, deploymentId }: { stations: Station[]; deploymentId: string | null }) {
+export function Lifecycle({ stations }: { stations: Station[]; deploymentId?: string | null }) {
   // A single step is a fact, not a lifecycle; the panel already shows it.
   if (stations.length < 2) return null;
   const anchor = stations[0]?.at ? Date.parse(stations[0].at) : 0;
 
   return (
-    <section className={styles.wrap} aria-labelledby="lifecycle-title">
-      <div className={styles.head}>
-        <h2 id="lifecycle-title" className={styles.title}>
-          Progress
-        </h2>
-        <span className={styles.deployment}>
-          {deploymentId ? (
-            <>
-              Deployment <CopyId value={deploymentId} label="deployment ID" />
-            </>
-          ) : (
-            <span className={styles.muted}>Not listed by Railway yet</span>
-          )}
-        </span>
-      </div>
-      <ol className={styles.rail} aria-label="Observed lifecycle of this deployment">
+    <div className={styles.wrap}>
+      <ol
+        className={styles.rail}
+        aria-label="Observed lifecycle of this deployment"
+        title="Times are when this app saw each stage. It checks every few seconds, so very short stages may not appear."
+      >
         {stations.map((s, i) => (
           <li key={s.key} className={styles.step} data-kind={s.kind}>
             <span className={styles.node} aria-hidden="true">
@@ -71,7 +60,6 @@ export function Lifecycle({ stations, deploymentId }: { stations: Station[]; dep
           </li>
         ))}
       </ol>
-      <p className={styles.note}>Times are when this app saw each stage. It checks every few seconds, so very short stages may not appear.</p>
-    </section>
+    </div>
   );
 }

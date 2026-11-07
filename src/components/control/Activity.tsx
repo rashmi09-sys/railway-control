@@ -1,7 +1,6 @@
 import type { AuditEntry } from "@/domain/types";
 import { clock } from "../format";
 import { auditTitle, auditTone } from "../presentation";
-import { Section } from "../ui/Section";
 import { StatusPill } from "../ui/StatusPill";
 import styles from "./Activity.module.css";
 
@@ -17,31 +16,24 @@ const VISIBLE = 5;
 export function Activity({ entries, simulated = false }: { entries: AuditEntry[]; simulated?: boolean }) {
   const recent = entries.slice(0, VISIBLE);
   const earlier = entries.slice(VISIBLE);
+  if (entries.length === 0) {
+    return <div className={styles.empty}>Nothing yet. Starts, stops and decisions appear here.</div>;
+  }
   return (
-    <Section
-      id="activity"
-      title="Activity"
-      source={simulated ? "Recorded by this app since it started, against the Railway simulation" : "Recorded by this app since it started"}
-      flush
-    >
-      {entries.length === 0 ? (
-        <p className={styles.empty}>Nothing yet. Every Start, Stop and decision is recorded here with what Railway answered.</p>
-      ) : (
-        <>
-          <ol className={styles.log} aria-label="Activity">
-            {recent.map(row)}
+    <div className={styles.wrap}>
+      <p className={styles.source}>{simulated ? "Recorded by this app, against the Railway simulation" : "Recorded by this app since it started"}</p>
+      <ol className={styles.log} aria-label="Activity">
+        {recent.map(row)}
+      </ol>
+      {earlier.length > 0 && (
+        <details className={styles.more}>
+          <summary>Show {earlier.length} earlier</summary>
+          <ol className={styles.log} aria-label="Earlier activity">
+            {earlier.map(row)}
           </ol>
-          {earlier.length > 0 && (
-            <details className={styles.more}>
-              <summary>Show {earlier.length} earlier</summary>
-              <ol className={styles.log} aria-label="Earlier activity">
-                {earlier.map(row)}
-              </ol>
-            </details>
-          )}
-        </>
+        </details>
       )}
-    </Section>
+    </div>
   );
 }
 

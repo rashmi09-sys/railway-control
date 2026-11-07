@@ -1,62 +1,54 @@
+/* Railway's header: 56px, transparent on the page background, full width (measured). */
 .bar {
   position: sticky;
   top: 0;
   z-index: 5;
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: blur(8px);
+  background: var(--bg);
 }
 .inner {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 20px;
-  max-width: calc(var(--content) + 2 * var(--gutter));
-  margin: 0 auto;
-  padding: 10px var(--gutter);
-  min-height: 52px;
+  gap: 8px 14px;
+  padding: 0 16px;
+  min-height: 56px;
 }
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   color: var(--text);
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-weight: 500;
+  font-size: var(--t-sm);
   text-decoration: none;
   flex: none;
 }
 .crumbs {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   min-width: 0;
-  color: var(--text-2);
+  color: var(--text);
   font-size: var(--t-sm);
+  font-weight: 500;
 }
 .crumbs > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.env {
-  padding: 1px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--border-strong);
-  font-size: var(--t-xs);
-  color: var(--text-2);
-}
+.env,
 .service {
   color: var(--text);
-  font-weight: 500;
 }
 .sep {
-  color: var(--border-strong);
+  color: var(--text-4);
+  font-weight: 400;
 }
 .right {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   margin-left: auto;
 }
 .fresh {
@@ -68,6 +60,11 @@
   color: var(--text-3);
   font-size: var(--t-xs);
   white-space: nowrap;
+}
+.divider {
+  width: 1px;
+  height: 20px;
+  background: var(--border);
 }
 .signout {
   background: none;
@@ -83,12 +80,12 @@
 }
 
 @media (max-width: 640px) {
-  /* The read time is in Details; on a phone the bar keeps only the freshness word. */
   .since {
     display: none;
   }
   .crumbs {
     order: 3;
     flex-basis: 100%;
+    padding-bottom: 10px;
   }
 }

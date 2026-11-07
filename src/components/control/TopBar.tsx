@@ -42,7 +42,12 @@ export function TopBar({ service, fresh, signedIn = true }: { service?: TargetSe
               )}
             </span>
           )}
-          {signedIn && <SignOut />}
+          {signedIn && (
+            <>
+              <span className={styles.divider} aria-hidden="true" />
+              <SignOut />
+            </>
+          )}
         </div>
       </div>
     </header>
@@ -52,11 +57,12 @@ export function TopBar({ service, fresh, signedIn = true }: { service?: TargetSe
 export function Brand() {
   return (
     <Link className={styles.brand} href="/">
-      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
         {/* Two rails and a sleeper. An original mark, not Railway's logo. */}
-        <rect x="3" y="3" width="14" height="2.5" rx="1" fill="var(--accent-text)" />
-        <rect x="3" y="14.5" width="14" height="2.5" rx="1" fill="var(--accent-text)" />
-        <rect x="8.75" y="5.5" width="2.5" height="9" fill="var(--text-3)" />
+        <rect x="0.5" y="0.5" width="23" height="23" rx="6" fill="var(--raised)" stroke="var(--border)" />
+        <rect x="6" y="6" width="12" height="2.2" rx="1" fill="var(--accent-text)" />
+        <rect x="6" y="15.8" width="12" height="2.2" rx="1" fill="var(--accent-text)" />
+        <rect x="10.9" y="8.2" width="2.2" height="7.6" fill="var(--text-3)" />
       </svg>
       <span>Railway Control</span>
     </Link>

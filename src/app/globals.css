@@ -9,52 +9,58 @@
 :root {
   color-scheme: dark;
 
-  --bg: #0f0e14;
-  --surface: #16151d;
-  --raised: #1c1b25;
-  --sunken: #121118;
-  --border: #2a2833;
-  --border-strong: #3b3946;
-  --border-control: #6b6780;
+  /* Measured in Railway's dashboard: docs/RAILWAY-UI-TOKENS.md */
+  --bg: #13111c;
+  --surface: #181622; /* service node, side panel */
+  --raised: #211f2d; /* row card, secondary button */
+  --sunken: #13111c;
+  --border: #33323e;
+  --border-strong: #33323e;
+  --border-control: #4a4857;
+  --frame: rgb(255 255 255 / 0.12);
+  --hover: rgb(255 255 255 / 0.06);
 
-  --text: #edecf2;
-  --text-2: #a9a6b6;
-  --text-3: #8a8798;
+  --text: #ffffff;
+  --text-2: #a1a0ab;
+  --text-3: #878593;
+  --text-4: #545260;
 
-  --accent: #7c3aed;
-  --accent-hover: #6d28d9;
-  --accent-text: #b79cff;
+  --accent: #853bce;
+  --accent-hover: #7633b8;
+  --accent-text: #bf93ec;
+  --accent-border: #6e31aa;
   --on-accent: #ffffff;
 
-  --ok: #3ecf8e;
-  --pending: #b79cff;
-  --warn: #f5a524;
-  --err: #f47174;
-  --idle: #8a8798;
+  --ok: hsl(152 38% 60%);
+  --pending: hsl(270 70% 65%);
+  --warn: #eac153;
+  --err: hsl(1 62% 60%);
+  --idle: #878593;
+  --dot-ok: #42946e;
 
-  --ok-soft: rgb(62 207 142 / 0.12);
-  --pending-soft: rgb(183 156 255 / 0.12);
-  --warn-soft: rgb(245 165 36 / 0.12);
-  --err-soft: rgb(244 113 116 / 0.12);
-  --idle-soft: rgb(138 135 152 / 0.12);
+  --ok-soft: hsl(152 26% 11%);
+  --pending-soft: hsl(270 40% 16%);
+  --warn-soft: #1d180c;
+  --err-soft: #221111;
+  --idle-soft: #33323e;
+  --err-border: #4f1817;
 
-  --danger: #c2363b;
-  --danger-hover: #a92d32;
-  --focus: #b79cff;
+  --danger: #b62d2b;
+  --danger-hover: #9e2725;
+  --focus: #bf93ec;
 
-  --sans: "IBM Plex Sans Variable", "IBM Plex Sans", system-ui, sans-serif;
-  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+  --sans: "Inter Variable", Inter, -apple-system, system-ui, "Segoe UI", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* Type scale for a dense developer tool: 12 / 13 / 14 / 16 / 20 / 28 */
-  --t-xs: 0.75rem;
-  --t-sm: 0.8125rem;
+  --t-xs: 0.75rem; /* 12 */
+  --t-sm: 0.875rem; /* 14 */
   --t-base: 0.875rem;
-  --t-md: 1rem;
-  --t-lg: 1.25rem;
-  --t-xl: 1.75rem;
+  --t-md: 1rem; /* 16 */
+  --t-lg: 1.5rem; /* 24 */
+  --t-xl: 1.75rem; /* 28 */
 
   --r-sm: 6px;
-  --r-md: 8px;
+  --r-md: 6px;
   --r-lg: 12px;
   --space: 8px;
   --gutter: 16px;
@@ -78,7 +84,6 @@ body {
   font-family: var(--sans);
   font-size: var(--t-base);
   line-height: 1.5;
-  font-feature-settings: "tnum" 1; /* tabular figures: times and IDs don't jitter */
   -webkit-font-smoothing: antialiased;
 }
 h1,
@@ -89,6 +94,10 @@ figure,
 dl,
 dd {
   margin: 0;
+}
+time,
+code {
+  font-variant-numeric: tabular-nums; /* times and IDs don't jitter as they tick */
 }
 code {
   font-family: var(--mono);
@@ -103,7 +112,7 @@ a {
   border-radius: var(--r-sm);
 }
 ::selection {
-  background: rgb(124 58 237 / 0.45);
+  background: rgb(133 59 206 / 0.45);
 }
 
 .sr-only {

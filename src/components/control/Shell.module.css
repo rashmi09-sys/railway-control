@@ -4,12 +4,11 @@
   flex-direction: column;
 }
 .mock {
-  padding: 7px var(--gutter);
+  padding: 6px var(--gutter);
   text-align: center;
   font-size: var(--t-xs);
   color: var(--warn);
   background: var(--warn-soft);
-  border-bottom: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
 }
 .mock strong {
   font-weight: 600;
@@ -28,11 +27,22 @@
   max-width: calc(400px + 2 * var(--gutter));
   padding-top: 12vh;
 }
+/* Railway's workspace frame: inset 8px, 1px white/12% border, radius 8, 24px dot grid. */
+.frame {
+  max-width: none;
+  width: auto;
+  margin: 0 8px;
+  padding: 0;
+  gap: 0;
+  border: 1px solid var(--frame);
+  border-radius: 8px;
+  background-color: var(--bg);
+  background-image: radial-gradient(circle at 0.5px 0.5px, hsl(246 7% 45% / 0.55) 0.5px, transparent 0.75px);
+  background-size: 24px 24px;
+  overflow: hidden;
+}
 .footer {
-  width: 100%;
-  max-width: calc(var(--content) + 2 * var(--gutter));
-  margin: 0 auto;
-  padding: 20px var(--gutter) 28px;
+  padding: 10px 16px 12px;
   font-size: var(--t-xs);
   color: var(--text-3);
 }

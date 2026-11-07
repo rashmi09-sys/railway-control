@@ -22,7 +22,7 @@ The interface keeps three things apart: *Railway accepted the request*, *Railway
 | ![Start not confirmed: owner decision with risk](docs/screenshots/current/d10b-decision.png) | ![Token rejected: last known state, actions blocked, Try again](docs/screenshots/current/d11-unauthorized.png) |
 | ![Restarting: SUCCESS but the container is crash-looping](docs/screenshots/current/d18-restarting.png) | ![Phone, deploying](docs/screenshots/current/m04-deploying.png) |
 
-Every state has its own screenshot in [`docs/screenshots/current/`](docs/screenshots/current), at desktop and phone sizes (37). The previous card design is in [`previous/`](docs/screenshots/previous), and `compare-*.png` puts the two side by side. Why each change was made: [docs/UI-DESIGN.md](docs/UI-DESIGN.md).
+Every state has its own screenshot in [`docs/screenshots/current/`](docs/screenshots/current), at desktop and phone sizes (38). The look follows Railway's dashboard, using values measured from the live product ([docs/RAILWAY-UI-TOKENS.md](docs/RAILWAY-UI-TOKENS.md)). The previous design is in [`previous/`](docs/screenshots/previous), and `compare-*.png` puts the two side by side. Why each change was made: [docs/UI-DESIGN.md](docs/UI-DESIGN.md).
 
 ## Quick start (local, mock mode)
 
@@ -62,8 +62,8 @@ src/
     railway/   transport.ts · client.ts · operations.ts · mock.ts
   app/         page.tsx · login/ · api/{state,container,session,health}
   components/  ControlPanel · useControlState · presentation (pure UI rules)
-    control/   TopBar · Shell · ServiceHeader · ServicePanel · Lifecycle · Deployments · Activity · Inspector · StopDialog
-    ui/        Button · StatusPill · RawStatus · Section · Callout · CopyId · Time   (design tokens in app/globals.css)
+    control/   TopBar · Shell · ServiceNode · ServicePanel (tabs) · Deployments · Activity · Inspector · Lifecycle · StopDialog
+    ui/        Button · StatusPill · RawStatus · Callout · CopyId · Time   (tokens in app/globals.css, measured from Railway)
 tests/         152 unit/integration tests     e2e/  9 Playwright tests
 scripts/       check-bundle-secrets.mjs · live-read-check.mjs (read-only live API check)
 schema/        Railway's GraphQL schema (validated against in tests)
@@ -75,7 +75,7 @@ schema/        Railway's GraphQL schema (validated against in tests)
 |---|---|---|---|
 | Spin **up** a container using the GQL API | `serviceInstanceDeployV2` on a pinned-image service | `operations.ts`, schema-validated in `schema.test.ts`; lifecycle in `controller.test.ts` | ✅ local · ⏳ live |
 | Spin **down** a container using the GQL API | `deploymentRemove` on the active deployment | same | ✅ local · ⏳ live |
-| Has a UI, not just a backend | A service workspace: state and action, progress track, Railway's deployment list, inspectable activity, details, a confirm dialog naming the exact deployment | Screenshots above (37 states); 9 Playwright tests | ✅ |
+| Has a UI, not just a backend | Railway-style workspace: a canvas node and a service panel with Deployments / Activity / Details tabs, a stage track, inspectable activity, and a confirm dialog naming the exact deployment | Screenshots above (38 states); 9 Playwright tests | ✅ |
 | Deployed on Railway before the interview | Builds with Railway's default builder (Railpack, Node 22.x from `engines`); healthcheck and replica count set in service settings; beginner runbook | `docs/DEPLOY.md` | ⏳ needs your Railway account |
 | Code reviewable in the interview | Small layered app, docs, walkthrough plan | `docs/INTERVIEW-PREP.md` | ✅ |
 
@@ -108,4 +108,4 @@ schema/        Railway's GraphQL schema (validated against in tests)
 
 ## Docs
 
-[Railway research](docs/RAILWAY-RESEARCH.md) · [Product study](docs/RAILWAY-PRODUCT-STUDY.md) · [UI design](docs/UI-DESIGN.md) · [Engineering requirements](docs/ENGINEERING-REQUIREMENTS.md) · [Architecture](docs/ARCHITECTURE.md) · [Engineering decisions](docs/ENGINEERING-DECISIONS.md) · [Testing](docs/TESTING.md) · [Deploy runbook](docs/DEPLOY.md) · [Interview prep](docs/INTERVIEW-PREP.md)
+[Railway research](docs/RAILWAY-RESEARCH.md) · [Product study](docs/RAILWAY-PRODUCT-STUDY.md) · [Measured UI tokens](docs/RAILWAY-UI-TOKENS.md) · [UI design](docs/UI-DESIGN.md) · [Engineering requirements](docs/ENGINEERING-REQUIREMENTS.md) · [Architecture](docs/ARCHITECTURE.md) · [Engineering decisions](docs/ENGINEERING-DECISIONS.md) · [Testing](docs/TESTING.md) · [Deploy runbook](docs/DEPLOY.md) · [Interview prep](docs/INTERVIEW-PREP.md)

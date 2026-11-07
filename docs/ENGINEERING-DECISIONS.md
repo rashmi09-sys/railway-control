@@ -209,6 +209,14 @@ Mock mode is labelled on every screen. It is **refused at startup when `RAILWAY_
 
 Two primitives were added: `Section`, the source-labelled panel frame, and `RawStatus`. The single card was rejected because it put the action four lines below the state and hid Railway's deployment record. A canvas, sidebar and tabs were rejected because there is one service and nothing to navigate. The full rationale per change is in [UI-DESIGN.md](UI-DESIGN.md).
 
+**Railway-matched pass.** At the owner's request, the visual language now follows Railway's dashboard. The values were measured read-only from computed styles in the owner's signed-in dashboard ([RAILWAY-UI-TOKENS.md](RAILWAY-UI-TOKENS.md)):
+- palette;
+- Inter;
+- 24px dot-grid canvas, node and side panel;
+- tabs, rows, badges and banners.
+
+The app keeps its own mark and the "not official" footer, and adds no non-functional navigation. Behaviour, tests and server contracts are unchanged.
+
 ## 12. Mock mode never claims Railway as its source *(new in the final pass)*
 
 **Problem.** In mock mode, the freshness pill said **Live** in green, the details said "Last read from Railway", and the URL badge said "Responding (HTTP 200)", but no request was ever made. The amber banner said the opposite, so the page contradicted itself.

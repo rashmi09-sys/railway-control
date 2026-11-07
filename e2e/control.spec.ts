@@ -46,7 +46,9 @@ test.describe.serial("Railway Control in mock mode", () => {
     const topBar = page.getByRole("banner");
     await expect(topBar).toContainText("Simulated");
     await expect(topBar).not.toContainText("Live");
+    await page.getByRole("tab", { name: "Details" }).click();
     await expect(page.getByText("From the Railway simulation, by this app's server")).toBeVisible();
+    await page.getByRole("tab", { name: "Deployments" }).click();
     await expect(headline(page)).toHaveText("Stopped");
 
     // Double-click: one request.
@@ -74,8 +76,10 @@ test.describe.serial("Railway Control in mock mode", () => {
 
     await expect(headline(page)).toHaveText("Running", { timeout: 15_000 });
     await expect(page.getByTestId("raw-status")).toHaveText("SUCCESS");
+    await page.getByRole("tab", { name: "Details" }).click();
     await expect(page.getByText("Simulated: responding")).toBeVisible(); // the mock probe makes no request
     await expect(page.getByText(/Responding \(HTTP 200\)/)).toHaveCount(0);
+    await page.getByRole("tab", { name: "Deployments" }).click();
 
     // Stop needs confirmation; Escape cancels and sends nothing.
     await stopBtn(page).click();
@@ -152,6 +156,16 @@ test.describe.serial("Railway Control in mock mode", () => {
     await startBtn(page).focus();
     const outline = await startBtn(page).evaluate((el) => getComputedStyle(el).outlineStyle);
     expect(outline).not.toBe("none");
+
+    // Tabs follow the ARIA tabs pattern: arrow keys move between them.
+    const deployments = page.getByRole("tab", { name: "Deployments" });
+    await deployments.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("tab", { name: /Activity/ })).toBeFocused();
+    await expect(page.getByRole("tab", { name: /Activity/ })).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("tab", { name: "Details" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tabpanel")).toContainText("Project");
   });
 
   test("security headers and strict API input handling", async ({ page, request }) => {
@@ -200,11 +214,15 @@ test.describe("an unconfirmed start (simulated timeout that never reaches Railwa
     await expect(startBtn(page)).toBeDisabled(); // time alone changes nothing
     await expect(page.getByTestId("decision-risk")).toContainText("could create a second one");
     await expect(page.getByTestId("decision-risk")).toContainText("sends nothing to Railway");
+    // The card never claims Railway accepted a start it didn't answer.
+    await expect(page.getByText("Accepted by Railway, not listed yet")).toHaveCount(0);
+    await expect(page.getByText("Sent, but Railway gave no clear answer")).toBeVisible();
     const startsBefore = starts.length;
 
     await page.getByRole("button", { name: "Allow actions again" }).click();
     await expect(headline(page)).toHaveText("Stopped");
     await expect(startBtn(page)).toBeEnabled();
+    await page.getByRole("tab", { name: /Activity/ }).click();
     await expect(page.getByRole("list", { name: "Activity" }).getByRole("listitem").first()).toContainText("Owner decision");
     await expect(page.getByRole("list", { name: "Activity" }).getByRole("listitem").first()).toContainText("Nothing was resent");
     expect(starts.length).toBe(startsBefore); // allowing actions sent no start

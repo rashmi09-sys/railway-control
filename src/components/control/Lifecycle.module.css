@@ -1,28 +1,5 @@
 .wrap {
   display: grid;
-  gap: 14px;
-}
-.head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 12px;
-}
-.title {
-  font-size: var(--t-sm);
-  font-weight: 600;
-  color: var(--text-2);
-}
-.deployment {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--t-xs);
-  color: var(--text-3);
-}
-.muted {
-  color: var(--text-3);
 }
 
 /* ── Track: horizontal by default ── */
@@ -66,7 +43,7 @@
   width: var(--node);
   height: var(--node);
   border-radius: 50%;
-  color: var(--surface);
+  color: var(--raised);
   background: var(--c);
 }
 .label {
@@ -129,10 +106,6 @@
   }
 }
 
-.note {
-  font-size: var(--t-xs);
-  color: var(--text-3);
-}
 
 /* ── Phones: the same track, vertical ── */
 @media (max-width: 640px) {

@@ -51,6 +51,7 @@ Unit and integration tests drive the simulated Railway with a manual clock and p
 | 26 | Mock data presented as Railway data | `presentation.test.ts`, e2e | Mock mode is never **Live** and never green: it shows **Simulated**, "Last read from the Railway simulation" and "Simulated: responding" (no fake HTTP 200). Staleness and Offline still take priority. |
 | 27 | "Allow actions again" hides the duplicate risk or resends | `phase.test.ts`, `controller.test.ts`, e2e | Every decision carries its risk text (all four cases); 20 min of polling after the decision → still 1 `serviceInstanceDeployV2`; only an explicit Start sends a 2nd; e2e: risk visible, 0 start POSTs from the decision, activity says "Nothing was resent" |
 | 29 | Instance health lost between the API shape and the UI | `controller.test.ts` | With the `restarting` mock scenario, `instances { status }` parses to `["RUNNING"]` then `["RESTARTING"]`, and the phase becomes *restarting* with Stop available |
+| 31 | An unconfirmed start shown as accepted | e2e (decision flow) | The pending card says "Sent, but Railway gave no clear answer" and never "Accepted by Railway" |
 | 30 | The deployments list overstates what this app did | `presentation.test.ts` | Railway's list is shown newest first, unmodified; "Started from this app" only for IDs Railway returned to an accepted Start, never for an unconfirmed one |
 | 28 | Activity says a write was sent when it wasn't | `controller.test.ts` | A stop refused because the deployment changed records no "Sent deploymentRemove"; the unconfirmed record says "may or may not have been applied" |
 
@@ -80,7 +81,7 @@ Recorded 2026-11-07 (IST), Node 22.23.4, Next.js 16.4.5, Chrome for Testing 153.
 | `npm run build` | ✅ | ✅ | ✅ clean production build |
 | `npm run check:bundle` | ✅ 39 files | ✅ 41 files | ✅ 41 files scanned, 7 forbidden strings absent |
 | `npm run e2e` | ✅ 6 passed ×3 | ✅ 9 passed ×3 | ✅ **9 passed, three consecutive runs (27/27)**, with new assertions in 2 of them |
-| Console errors across captured UI states | 0 of 13 | 0 of 26 | **0 of 37** (19 desktop, 18 phone) after the workspace UI pass |
+| Console errors across captured UI states | 0 of 13 | 0 of 26 | **0 of 38** (20 desktop, 18 phone) after the Railway-matched UI pass |
 
 E2E covers:
 - the login gate (401/403) and a wrong passphrase;
@@ -111,6 +112,12 @@ Workspace UI pass, found by looking, and fixed:
 - the inspector's label column wrapped "Last read from the Railway simulation" over three lines and broke the domain mid-word;
 - the phone top bar took three rows;
 - the read-error banner had no way to retry next to it.
+
+**Railway-matched UI pass, found by looking, and fixed:**
+- Inter's tabular figures spaced out hyphens, which are now limited to times and IDs;
+- the refresh icon was squeezed to 8px;
+- activity text didn't align between rows;
+- **the card for an unconfirmed start said "Accepted by Railway"**. It now says "Sent, but Railway gave no clear answer" (e2e).
 
 **Found by the restarting capture, and fixed:** the mock returned `instances` as plain strings, but Railway's schema (and the parser) uses `instances { status }` objects. The parser therefore dropped them, and the *Restarting* phase was never reachable end to end in mock mode. The mock now uses the schema's shape, and a controller test pins the whole path.
 

@@ -2,15 +2,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 0 14px;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
   border-radius: var(--r-sm);
   border: 1px solid transparent;
   font: inherit;
-  font-weight: 500;
-  font-size: var(--t-base);
-  line-height: 1;
+  font-weight: 400;
+  font-size: var(--t-sm);
+  line-height: 20px;
   white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
@@ -22,20 +22,21 @@
 
 .primary {
   background: var(--accent);
+  border-color: var(--accent);
   color: var(--on-accent);
 }
 .primary:not([aria-disabled="true"]):hover {
   background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .secondary {
   background: var(--raised);
   color: var(--text);
-  border-color: var(--border-control);
+  border-color: var(--border);
 }
 .secondary:not([aria-disabled="true"]):hover {
-  border-color: var(--text-3);
-  background: #23212d;
+  background: #2a2838;
 }
 
 .danger {
@@ -48,12 +49,11 @@
 
 .ghost {
   background: transparent;
-  color: var(--text-2);
-  padding: 0 8px;
+  color: var(--text);
+  border-color: var(--border);
 }
 .ghost:not([aria-disabled="true"]):hover {
-  color: var(--text);
-  background: var(--raised);
+  background: var(--hover);
 }
 
 /* Unavailable: outlined, hatched, a ⊘ mark. Distinct by shape and texture,
@@ -63,6 +63,7 @@
   color: var(--text-2);
   background: repeating-linear-gradient(135deg, var(--surface) 0 6px, var(--raised) 6px 12px);
   border: 1px dashed var(--border-control);
+  color: var(--text-3);
 }
 .button[aria-busy="true"] {
   cursor: progress;

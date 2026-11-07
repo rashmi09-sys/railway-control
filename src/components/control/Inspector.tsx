@@ -4,7 +4,6 @@ import { clock } from "../format";
 import { pollingSummary, sourceName } from "../presentation";
 import { CopyId } from "../ui/CopyButton";
 import { RawStatus } from "../ui/RawStatus";
-import { Section } from "../ui/Section";
 import { StatusPill } from "../ui/StatusPill";
 import { TimeAgo } from "../ui/Time";
 import styles from "./Inspector.module.css";
@@ -22,7 +21,7 @@ export function Inspector({ state }: { state: ControlState }) {
   const source = sourceName(simulated);
 
   return (
-    <Section id="inspector" title="Details">
+    <div className={styles.root}>
       <div className={styles.groups}>
         <div className={styles.group}>
           <h3 className={styles.heading}>Deployment</h3>
@@ -92,7 +91,7 @@ export function Inspector({ state }: { state: ControlState }) {
         </dl>
         </div>
       </div>
-    </Section>
+    </div>
   );
 }
 
