@@ -6,7 +6,7 @@ Start and stop one container on Railway through its public GraphQL API, and see 
 
 ![Running state](docs/screenshots/04-running.png)
 
-<sub>All screenshots are of the real UI in **mock mode**: Railway is simulated, as the banner says. They are not evidence of a live deployment. Live-mode screenshots will replace them once DEPLOY.md §8 has been run.</sub>
+<sub>All screenshots are of the real UI in **mock mode**: Railway is simulated, as the banner says. They are not evidence of a live deployment. Live-mode screenshots will replace them once DEPLOY.md Part 8 has been run.</sub>
 
 ## What it does
 
@@ -72,7 +72,7 @@ schema/        Railway's GraphQL schema (validated against in tests)
 | Spin **up** a container using the GQL API | `serviceInstanceDeployV2` on a pinned-image service | `operations.ts`, schema-validated in `schema.test.ts`; lifecycle in `controller.test.ts` | ✅ local · ⏳ live |
 | Spin **down** a container using the GQL API | `deploymentRemove` on the active deployment | same | ✅ local · ⏳ live |
 | Has a UI, not just a backend | One-screen control panel, rail timeline, confirm dialog | Screenshots above; 5 Playwright tests | ✅ |
-| Deployed on Railway before the interview | `railway.json` (Railpack, healthcheck, 1 replica); runbook | `docs/DEPLOY.md` | ⏳ needs project and credentials |
+| Deployed on Railway before the interview | Builds with Railway's default builder (Railpack, Node 22.x from `engines`); healthcheck and replica count set in service settings; beginner runbook | `docs/DEPLOY.md` | ⏳ needs your Railway account |
 | Code reviewable in the interview | Small layered app, docs, walkthrough plan | `docs/INTERVIEW-NOTES.md` | ✅ |
 
 | Brief requirement | Evidence |
@@ -89,7 +89,7 @@ schema/        Railway's GraphQL schema (validated against in tests)
 
 ## Limitations
 
-- **Single process.** Locking and pending state are in memory; `railway.json` pins one replica. Two replicas could race on simultaneous starts.
+- **Single process.** Locking and pending state are in memory, so the service must run **1 replica** (Railway's default; DEPLOY.md Part 7 has you confirm it). Two replicas could race on simultaneous starts.
 - **The audit trail is in memory** and is lost on restart. Railway's logs hold the durable `{"evt":"audit"}` lines.
 - **Statuses shorter than a poll interval (3s) don't appear on the timeline.** This is stated under the timeline.
 - **"Responding" means this server reached the URL**, not that it's reachable from every network.

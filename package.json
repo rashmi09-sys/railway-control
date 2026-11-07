@@ -4,7 +4,7 @@
   "private": true,
   "description": "Independent take-home: start and stop a Railway container via the public GraphQL API.",
   "engines": {
-    "node": ">=22"
+    "node": "22.x"
   },
   "scripts": {
     "dev": "next dev",

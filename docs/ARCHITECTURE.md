@@ -91,7 +91,8 @@ Railway documents 100 requests/hour on Free and 1,000 on Hobby, plus 10 requests
 
 | Chose | Over | Because |
 |---|---|---|
-| In-memory lock and pending op | Redis/Postgres | One replica (pinned in `railway.json`). Cross-process safety comes from "read fresh, refuse if busy" before every write; see Limitations. |
+| In-memory lock and pending op | Redis/Postgres | One replica (Railway's default, confirmed in service settings during deploy). Cross-process safety comes from "read fresh, refuse if busy" before every write; see Limitations. |
+| Dashboard settings for healthcheck and replicas | `railway.json` / `.railway/railway.ts` | Railway deprecated `railway.json`: new services can't opt in, and it stops being read on 2026-12-01. Its replacement is applied by the Railway CLI, not on deploy, and adds an npm dependency. Two dashboard fields are simpler and can't silently be ignored. |
 | Polling | GraphQL subscriptions (`deployment(id)` exists) | A subscription needs a long-lived websocket from server to Railway, plus a fan-out channel to browsers. Polling at 3s is indistinguishable for a minute-long deploy and is far easier to make correct. |
 | Hand-written response parsers | GraphQL codegen | Four documents. Codegen would add a build step and more dependencies than application code. Instead, documents are validated against the real schema in tests. |
 | Passphrase and HMAC cookie | Railway OAuth | Single owner. A half-built OAuth flow would be less secure than a well-built passphrase. |
@@ -105,4 +106,4 @@ Railway documents 100 requests/hour on Free and 1,000 on Hobby, plus 10 requests
 - **Reachability means this server can reach the domain**, not that it's reachable from everywhere.
 - **No cancel for an in-progress build.** Stop is offered only for Active, Sleeping or Crashed deployments.
 - **A restart forgets an unconfirmed write.** The pending operation is in memory. After a restart, the app shows what Railway reports, which includes any deployment the lost request created, but it no longer knows a request was in doubt.
-- **Not verified against the live API yet.** The schema snapshot is Railway's own from 2026-09-28. `npm run check:live-read` checks the live read path before deploying, and DEPLOY.md §8 checks the writes.
+- **Not verified against the live API yet.** The schema snapshot is Railway's own from 2026-09-28. `npm run check:live-read` checks the live read path before deploying, and DEPLOY.md Part 8 checks the writes.

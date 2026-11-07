@@ -1,244 +1,336 @@
-# Deploying Railway Control: step-by-step
+# Deploying Railway Control: a beginner's walkthrough
 
-This walkthrough takes you from nothing to a verified, Railway-hosted app. It assumes no prior Railway experience. Allow 45–60 minutes.
+This takes you from no Railway account to a deployed, verified app. No previous Railway experience is assumed. Allow about an hour.
 
-**Nothing in this file has been run by me (Claude).** My workspace cannot reach Railway, so every live result in TESTING.md stays *pending* until you record it. Dashboard button labels change over time. If a label here doesn't match exactly, look for the nearest equivalent, and note the difference in TESTING.md.
-
----
-
-## 0. Before you start
-
-**You need:**
-
-- A Railway account. **Hobby plan recommended** (1,000 API requests/hour). The Free plan works, but its limit is 100/hour, so the app polls every 3 minutes when nothing is happening.
-- A GitHub account, with Railway linked to it (Railway prompts you the first time you deploy from GitHub).
-- On your computer: `git`, and Node.js 22+ (for the optional local check and the read-only API check).
-- A password manager, or another safe place for two generated secrets and one Railway token.
-
-**You'll create two Railway projects:**
-
-```
-control-sandbox          ← the TARGET. One tiny container (traefik/whoami) that the app starts and stops.
-railway-control-app      ← THIS APP. Holds a token that can only touch control-sandbox.
-```
-
-Keeping them separate means the app can never stop itself, and its own deploys never appear in the target's history.
-
-**Cost:** one small Go container while running, plus the app. No databases, no volumes.
-
-**Three rules for the token, throughout:**
-
-1. Never paste it into a chat, an issue, a commit or a screenshot.
-2. Keep it only in your password manager, your shell for one command, and Railway's variable store.
-3. If you think it leaked, delete it in Railway (project Settings → Tokens) and create a new one. Nothing else needs to change.
+> **Status of this guide.** Everything here was prepared and checked *locally*. The app was built and run from a clean copy exactly as Railway's builder would, and checked against Railway's published docs. **Nothing has been run against your Railway account yet.** Each live result stays ⏳ in `docs/TESTING.md` until you see it and record it.
+>
+> Dashboard wording changes from time to time. If a button here doesn't match exactly, use the nearest equivalent and note the difference.
 
 ---
 
-## 1. Optional: run it locally in mock mode (5 min)
+## Part 0: What you need, and what you'll build
 
-This shows you the app before anything real exists. It simulates Railway inside the app process.
+**Accounts**
+- **Railway**, on the **Hobby** plan (paid; see railway.com/pricing). The Free plan also works, but its API limit is 100 requests/hour, so the app checks only every 3 minutes when idle.
+- **GitHub.**
+
+**On your computer**
+
+| Tool | Check it with | You should see |
+|---|---|---|
+| git | `git --version` | `git version 2.x` |
+| Node.js 22 | `node --version` | `v22.…` (install from nodejs.org, "22 LTS", if missing) |
+| npm | `npm --version` | `10.x` or newer |
+
+The commands below are for **macOS/Linux Terminal**. Where Windows differs, a **PowerShell** version follows.
+
+**What you'll create**
+
+```
+control-sandbox        ← the TARGET: one tiny web server (traefik/whoami) that the app starts and stops
+railway-control-app    ← THIS APP: holds a token that can only touch control-sandbox
+```
+
+They're separate so the app can never stop itself, and its own deploys never appear in the target's history.
+
+**Three rules for the Railway token**
+1. Never paste it into chat, a GitHub issue, a commit or a screenshot.
+2. Keep it only in your password manager, briefly in your terminal, and in Railway's variables.
+3. If it might have leaked, delete it in Railway (project → Settings → Tokens) and create a new one.
+
+**Evidence.** Make a folder **outside** the project, e.g. `~/railway-evidence/`. Screenshots and notes go there, named `E01…E20` as listed in Part 9. Never commit this folder.
+
+---
+
+## Part 1: Unpack and check the code (10 min)
 
 ```bash
-git clone railway-control.bundle railway-control     # or unzip railway-control.zip
+cd ~                                   # or wherever you keep projects
+unzip railway-control-handoff.zip
 cd railway-control
-npm install
-cat > .env.local <<'EOF'
+git log --oneline | head -3            # the handoff includes its git history
+npm ci
+npm run check
+```
+
+*Windows:* right-click the ZIP → **Extract All**, then `cd` into `railway-control` in PowerShell and run the last four commands.
+
+**Expected:** `npm ci` ends with `added … packages`. `npm run check` ends with these lines, among others:
+
+```
+Tests  104 passed (104)
+✓ Compiled successfully
+Client bundle clean: 39 files scanned, 7 forbidden strings absent.
+```
+
+**Optional: see the app with simulated Railway.** Create a file called `.env.local` in the `railway-control` folder containing:
+
+```
 RAILWAY_MODE=mock
 OWNER_PASSPHRASE=local-demo-passphrase
 SESSION_SECRET=local-demo-session-secret-0123456789abcdef
-EOF
-npm run dev
 ```
 
-Open http://localhost:3000 and sign in with `local-demo-passphrase`. You'll see an amber **Mock mode** banner. To try failure paths, stop the server and start it with a scenario:
-
-```bash
-MOCK_SCENARIO=fail npm run dev          # deploy fails
-MOCK_SCENARIO=lost-start npm run dev    # start times out and never arrives
-MOCK_SCENARIO=late-start npm run dev    # start times out, arrives 35s later
-```
-
-`.env.local` is git-ignored. Mock mode refuses to run on Railway.
+Then run `npm run dev`, open http://localhost:3000 and sign in with `local-demo-passphrase`. An amber **Mock mode** banner shows it's simulated. Press Ctrl+C to stop. `.env.local` is git-ignored, and mock mode refuses to run on Railway.
 
 ---
 
-## 2. Create the target project
+## Part 2: Create the target project on Railway (10 min)
 
-1. Go to https://railway.com/dashboard and choose **New Project → Empty Project**.
-2. Open the project's **Settings** and rename it to `control-sandbox`.
-3. Back on the project canvas, click **Create** (or press ⌘K / Ctrl+K and type "new service") and choose **Docker Image**.
-4. Enter exactly:
+1. Sign in at https://railway.com and open the **Dashboard**.
+2. Click **New Project** → **Empty Project**.
+3. Open the project's **Settings** (top right) and rename the project `control-sandbox`.
+4. On the project canvas, click **Create** (or press ⌘K / Ctrl+K) and choose **Docker Image**.
+5. Type exactly `traefik/whoami:v1.12.0` and press Enter.
+6. Click the new service box. Under **Settings**, rename the service `hello-container`.
+7. Open the **Variables** tab and add these two. Use **New Variable** for each, or **Raw Editor** and paste both lines:
+
    ```
-   traefik/whoami:v1.12.0
+   WHOAMI_PORT_NUMBER=8080
+   PORT=8080
    ```
-   This tag is a real whoami release (verified from its source repository on 2026-11-07). It's a tiny HTTP server with a `/health` endpoint.
-5. Click the new service. In **Settings**, rename it to `hello-container`.
-6. Open the service's **Variables** tab and add two variables:
 
-   | Name | Value | Why |
-   |---|---|---|
-   | `WHOAMI_PORT_NUMBER` | `8080` | whoami listens on this (its default is 80) |
-   | `PORT` | `8080` | Railway's healthcheck connects to `PORT` |
+   whoami listens on `WHOAMI_PORT_NUMBER` (its default is 80), and Railway's healthcheck connects to `PORT`. They must match.
 
-7. **Settings → Deploy → Healthcheck Path**: enter `/health`. Railway then reports the deployment Active only after `/health` answers 2xx, not merely when the process starts.
-8. **Settings → Networking → Generate Domain**. If asked for a port, enter `8080`.
-9. Railway deploys it. Open the **Deployments** tab and wait for **Active**, which usually takes under a minute.
-10. Open the generated domain in your browser. You should see a few plain-text lines starting with `Hostname:`.
-11. Optional: so the app starts from *Stopped*, open the active deployment's **⋯** menu and choose **Remove**. The service, its variables and its domain all stay.
+8. **Settings → Deploy → Healthcheck Path:** type `/health`. Railway then only marks the deployment Active once whoami actually answers.
+9. **Settings → Networking → Public Networking → Generate Domain.** If asked for a port, enter `8080`.
+10. If Railway shows an **Apply / Deploy** button for the staged changes, click it.
+11. Open the **Deployments** tab and wait for **Active**, usually under a minute.
+12. Click the generated domain, which looks like `hello-container-production-xxxx.up.railway.app`.
 
-✅ **Checkpoint:** `control-sandbox` has one service, `hello-container`, and you've seen whoami's output once.
+**Expected in the browser:** a few plain-text lines starting with `Hostname:`, `IP:` and `RemoteAddr:`.
 
-## 3. Copy three IDs
+📸 **E01**: the Deployments tab showing **Active**. 📸 **E02**: the whoami page.
 
-All three are UUIDs that look like `1a2b3c4d-....`. Paste them into a scratch note; they aren't secret.
+13. **Optional:** to have the app start from *Stopped*, open the active deployment's **⋯** menu and choose **Remove**. The service, its variables and its domain all stay.
 
-| Value | Where to find it |
+## Part 3: Copy three IDs (2 min)
+
+They're not secret. Paste them into a note.
+
+| Value | Where |
 |---|---|
-| **Project ID** | The browser address bar while in the project: `railway.com/project/`**`<this>`**`/...`. Also under project **Settings**. |
-| **Environment ID** | Click `hello-container`; the address bar ends with `?environmentId=`**`<this>`** |
-| **Service ID** | With `hello-container` open, the address bar contains `/service/`**`<this>`**. Or ⌘K → "Copy Service ID". |
+| **Project ID** | Address bar inside the project: `railway.com/project/`**`<this>`**`/…`, or project Settings |
+| **Environment ID** | With `hello-container` open, the address bar ends `?environmentId=`**`<this>`** |
+| **Service ID** | With `hello-container` open, the address bar contains `/service/`**`<this>`**, or ⌘K → "Copy Service ID" |
 
-## 4. Create a project token
+Each looks like `1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d`.
 
-1. In `control-sandbox`, open **Settings → Tokens**.
-2. Create a token for the **production** environment. Name it `railway-control`.
-3. Copy it **straight into your password manager**.
+## Part 4: Create a project token (2 min)
 
-Railway's docs say a project token "is scoped to a specific environment within a project" and is sent in a `Project-Access-Token` header. It's the narrowest token type Railway offers.
+1. In `control-sandbox`: **Settings → Tokens**.
+2. Create a token for the **production** environment, named `railway-control`.
+3. Copy it straight into your password manager.
 
-## 5. Read-only check of the token and the live API (2 min)
+Railway's docs describe a project token as scoped to one environment of one project, and sent in a `Project-Access-Token` header. It's the narrowest token type.
 
-This is the first real contact with Railway's API. It sends the app's two **read** queries, never a mutation, and reports:
+## Part 5: Read-only check against the real API (3 min)
 
-- whether the token works,
-- whether every field the app reads exists on the live API,
-- which rate-limit headers Railway sends.
+This is the first real contact with Railway's API. It sends the app's two **read** queries (never a change) and reports whether the token works, whether the live API has every field the app reads, and which rate-limit headers Railway sends.
 
-From the `railway-control` folder:
+**macOS / Linux**
 
 ```bash
+cd railway-control
 export CONTROL_PROJECT_ID='<project id>'
 export CONTROL_ENVIRONMENT_ID='<environment id>'
 export CONTROL_SERVICE_ID='<service id>'
-read -rs CONTROL_RAILWAY_TOKEN && export CONTROL_RAILWAY_TOKEN   # paste the token, press Enter (nothing is shown)
+read -rs CONTROL_RAILWAY_TOKEN && export CONTROL_RAILWAY_TOKEN   # paste the token, press Enter; nothing is shown
 npm run check:live-read
 unset CONTROL_RAILWAY_TOKEN
 ```
 
-**Expected:** `HTTP 200` twice, `service: hello-container`, `image: traefik/whoami:v1.12.0`, your domain, `x-ratelimit-*` header values, and `Read check passed. Nothing was changed.`
+**Windows (PowerShell 7)**
 
-**Record in TESTING.md (Live evidence):** the time, the HTTP statuses, and the header *values*, plus any GraphQL errors. These are not secrets.
+```powershell
+cd railway-control
+$env:CONTROL_PROJECT_ID = '<project id>'
+$env:CONTROL_ENVIRONMENT_ID = '<environment id>'
+$env:CONTROL_SERVICE_ID = '<service id>'
+$env:CONTROL_RAILWAY_TOKEN = Read-Host -MaskInput 'Token'
+npm run check:live-read
+Remove-Item Env:CONTROL_RAILWAY_TOKEN
+```
 
-| What you see | What it means |
-|---|---|
-| `GraphQL error` on **ControlNames** only | The project token can't read project/environment names. That's fine: the app shows IDs instead. |
-| `Not Authorized` on **ControlState** | Wrong environment, or a typo in an ID. Re-check §3, and that the token is for `production`. |
-| Error naming a field (e.g. `Cannot query field`) | Railway's live schema differs from the vendored copy. **Stop and tell me the exact message**; don't deploy until the query is fixed. |
-| `HTTP 429` | Rate limited. Wait for the `retry-after` seconds. |
+**Expected output** (your values will differ):
 
-This check covers reads only. Whether a project token is allowed to **deploy** and **remove** is verified in §8, with your explicit click.
+```
+== ControlNames: HTTP 200
+   x-ratelimit-limit: …
+   x-ratelimit-remaining: …
+   project: control-sandbox   environment: production
 
-## 6. Put the code on GitHub
+== ControlState: HTTP 200
+   x-ratelimit-limit: …
+   service: hello-container
+   image:   traefik/whoami:v1.12.0
+   domain:  hello-container-production-xxxx.up.railway.app
+   active deployments: 1a2b3c4d SUCCESS        (or "(none)" if you removed it)
+   recent deployments: SUCCESS                 (or REMOVED, …)
 
-1. On github.com, create a **new empty repository** called `railway-control`. Don't add a README, `.gitignore` or license, because the repo already has them.
-2. Push:
+Read check passed. Nothing was changed.
+```
+
+📝 **E03**: copy this whole output into a text file. It contains no secrets: the script never prints the token, and replaces it with `[redacted]` if Railway ever echoes it.
+
+| If you see | It means | Do this |
+|---|---|---|
+| `GraphQL error` under **ControlNames** only | The project token can't read project/environment names | Nothing. The app shows IDs instead. Note it. |
+| `Not Authorized` under **ControlState** | Wrong environment, or a typo in an ID | Re-check Part 3, and that the token is for `production` |
+| `Cannot query field …` | Railway's live API differs from the schema the app was built against | **Stop. Send me the exact message.** Don't deploy yet. |
+| `HTTP 429` | Rate limited | Wait the `retry-after` seconds, then retry |
+| `Could not reach Railway` | Network problem on your side | Check your connection and VPN |
+
+## Part 6: Put the code on GitHub (5 min)
+
+1. On github.com: **New repository** → name `railway-control` → **don't** tick README, .gitignore or licence → **Create repository**.
+2. In your terminal:
+
    ```bash
    cd railway-control
    git remote add origin https://github.com/<your-username>/railway-control.git
    git push -u origin main
    ```
+
+   **Expected:** `branch 'main' set up to track 'origin/main'`.
 3. **Confirm no secrets went up:**
-   ```bash
-   git ls-files | grep -i '\.env'               # should print only: .env.example
-   git log -p | grep -c '<first 8 characters of your token>'   # should print 0
-   ```
-4. If the repo is private, add your interviewers as collaborators before the interview.
 
-## 7. Deploy the app on Railway
-
-1. **New Project → Deploy from GitHub repo** → choose `railway-control`.
-   Rename the project `railway-control-app`. Railway reads `railway.json` from the repo: Railpack build, `npm start`, healthcheck `/api/health`, exactly 1 replica.
-2. **Generate two secrets** on your computer and put them in your password manager:
    ```bash
-   openssl rand -base64 24    # → OWNER_PASSPHRASE (you'll type this to sign in)
-   openssl rand -base64 48    # → SESSION_SECRET
+   git ls-files | grep -i env        # expected: only  .env.example
+   git log -p | grep -c '<the first 8 characters of your token>'   # expected: 0
    ```
-   No `openssl`? Use `node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"`.
-3. Open the app service → **Variables → Raw Editor**, paste the following, fill it in, and save:
+
+   *Windows:* `git ls-files | Select-String env` and `(git log -p | Select-String -SimpleMatch '<first 8 characters>').Count`, which should print `0`.
+
+4. If the repo is private, invite your interviewers as collaborators before the interview.
+
+## Part 7: Deploy the app on Railway (10 min)
+
+1. Railway Dashboard → **New Project** → **Deploy from GitHub repo**. The first time, Railway asks to install its GitHub app. Allow it access to `railway-control` (all repositories, or just this one).
+2. Pick `railway-control`. Once created, open project **Settings** and rename the project `railway-control-app`.
+3. **Generate two secrets** and save both in your password manager. This command works on any OS:
+
+   ```bash
+   node -e "console.log(require('crypto').randomBytes(24).toString('base64'))"   # → OWNER_PASSPHRASE (you'll type this to sign in)
+   node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"   # → SESSION_SECRET
+   ```
+
+4. Click the app's service → **Variables** → **Raw Editor**, paste the block below, fill in the values, and save:
+
    ```
    RAILWAY_MODE=live
-   CONTROL_PROJECT_ID=<from §3>
-   CONTROL_ENVIRONMENT_ID=<from §3>
-   CONTROL_SERVICE_ID=<from §3>
-   CONTROL_RAILWAY_TOKEN=<from §4>
+   CONTROL_PROJECT_ID=<from Part 3>
+   CONTROL_ENVIRONMENT_ID=<from Part 3>
+   CONTROL_SERVICE_ID=<from Part 3>
+   CONTROL_RAILWAY_TOKEN=<from Part 4>
    CONTROL_RAILWAY_TOKEN_KIND=project
    OWNER_PASSPHRASE=<generated>
    SESSION_SECRET=<generated>
    ```
-   If your plan shows a **Seal** option on variables, seal `CONTROL_RAILWAY_TOKEN`, `OWNER_PASSPHRASE` and `SESSION_SECRET`. Sealed values can't be viewed again in the dashboard.
-   Use `CONTROL_*` names, not `RAILWAY_*`. Railway injects `RAILWAY_PROJECT_ID` and similar into every service, and those describe *this app's* project, not the target.
-4. **Settings → Networking → Generate Domain.** If asked for a port, use the one shown in the deploy logs' `Local: http://localhost:<port>` line (Railway injects `PORT`).
-5. Wait for **Active** under Deployments. If the build fails, open its logs; see Troubleshooting.
-6. Check health:
+
+   - If your plan offers **Seal** on a variable, seal `CONTROL_RAILWAY_TOKEN`, `OWNER_PASSPHRASE` and `SESSION_SECRET`. Sealed values can't be viewed again in the dashboard.
+   - Use `CONTROL_*`, not `RAILWAY_*`. Railway sets `RAILWAY_PROJECT_ID` and similar on every service, describing *this app's* project, not the target.
+
+5. **Settings → Deploy:**
+   - **Healthcheck Path:** `/api/health`.
+   - **Replicas:** confirm it's **1**, the default. The app coordinates actions in memory and assumes a single instance.
+   - Leave **Custom Start Command** empty. Railway's builder runs `npm start` from `package.json`.
+6. **Settings → Networking → Generate Domain.** If asked for a port, use the one in the deploy logs' line `- Local: http://localhost:<port>` (typically 8080).
+7. Apply or deploy the staged changes if prompted. Then open **Deployments** → the newest one → **Build Logs**.
+
+   **Expected in the build logs**, roughly: Railpack detecting Node, Node **22.x** (from `"engines": {"node": "22.x"}`), `npm ci`, `next build`, `✓ Compiled successfully`, and the route list.
+
+   **Expected in the deploy logs:** `▲ Next.js 16.4.5`, `✓ Ready in …ms`, then a line containing `"evt":"rate_limit_headers"` once you first open the app.
+8. Wait for **Active**, then:
+
    ```bash
-   curl -s https://<app-domain>/api/health     # → {"ok":true}
+   curl -s https://<app-domain>/api/health
    ```
 
-## 8. Live smoke test
+   **Expected:** `{"ok":true}`
 
-Work through these **in order**. For each one, write the time and what you saw in TESTING.md → *Live evidence*. If a step's result differs, stop and note it: that's a real finding, not something to hide.
+📸 **E04**: app Deployments tab showing **Active**. 📸 **E05**: the app's Settings → Deploy section showing the healthcheck path and 1 replica. *(Don't screenshot Variables.)*
 
-**A. Security (no sign-in)**
+## Part 8: Live smoke test (15 min)
+
+Go through these in order. For each one, write the time and what you saw in `docs/TESTING.md` → **Live evidence**. If something differs from **Expect**, stop and note exactly what you saw. That's a useful finding, not a failure on your part.
+
+### A. Security (signed out)
 
 | # | Do | Expect |
 |---|---|---|
-| A1 | Open `https://<app-domain>/` in a private window | Redirects to `/login` |
+| A1 | Open `https://<app-domain>/` in a private/incognito window | Lands on the sign-in page (`/login`) |
 | A2 | `curl -s -o /dev/null -w '%{http_code}\n' https://<app-domain>/api/state` | `401` |
-| A3 | `curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<app-domain>/api/container -H 'Origin: https://<app-domain>' -H 'Content-Type: application/json' -d '{"action":"start"}'` | `401`, and nothing happens in `control-sandbox` |
-| A4 | Same as A3 with `-H 'Origin: https://evil.example'` | `403` |
+| A3 | `curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<app-domain>/api/container -H 'Origin: https://<app-domain>' -H 'Content-Type: application/json' -d '{"action":"start"}'` | `401`, and nothing changes in `control-sandbox` |
+| A4 | Same as A3, but with `-H 'Origin: https://evil.example'` | `403` |
 
-**B. Read-only view (sign in, don't click Start yet)**
+📝 **E06**: paste the four commands and outputs into a text file.
 
-| # | Do | Expect |
-|---|---|---|
-| B1 | Sign in with `OWNER_PASSPHRASE` | Panel loads with **no Mock mode banner** |
-| B2 | Read the header | `control-sandbox / production / hello-container` (or IDs, if names aren't readable). **Open in Railway** goes to the service. |
-| B3 | Compare the headline and the status tag with Railway's Deployments tab | They agree (e.g. *Stopped* / `REMOVED`, or *Running* / `SUCCESS`) |
-| B4 | App service → **Logs**, search `rate_limit_headers` | One line with the real limit and remaining values. Record them. |
+*Windows:* run these in PowerShell 7 with `curl.exe`, not `curl`. For A3 and A4, wrap the JSON as `'{\"action\":\"start\"}'`.
 
-**C. The core flow**
+### B. Read-only view (sign in, but don't press Start yet)
 
 | # | Do | Expect |
 |---|---|---|
-| C1 | Open DevTools → Network. **Start container** (double-click it) | Exactly **one** `POST /api/container`. Rail shows **Requested**, then Initializing/Building/Deploying. The Start button is hatched with a ⊘ mark. |
-| C2 | Reload the page mid-deploy | Same state comes back, still unavailable |
-| C3 | Wait | *Running* + `SUCCESS` only once Railway's dashboard shows **Active**. Note the total time. |
-| C4 | Look at **Public URL** | **Responding (HTTP 200)**. Open the domain yourself and see whoami's output. |
-| C5 | **Stop container** → read the dialog → **Stop container** | *Stop requested* → *Removing deployment* → *Stopped* / `REMOVED` |
-| C6 | In Railway: `hello-container` | **Service still exists**, with variables and domain intact. The deployment shows Removed. |
-| C7 | **Start container** again | A **new** deployment ID reaches *Running* |
-| C8 | Stop it again | Back to *Stopped*. This keeps cost near zero. |
+| B1 | Sign in with your `OWNER_PASSPHRASE` | The panel loads, with **no** amber Mock mode banner |
+| B2 | Read the header | `control-sandbox / production / hello-container` (or short IDs). **Open in Railway** opens the target service. |
+| B3 | Compare the headline and grey status tag with the target's Deployments tab | They agree: *Stopped* + `REMOVED`, or *Running* + `SUCCESS` |
+| B4 | App service → **Logs**, search `rate_limit_headers` | One line with real `limit` and `remaining` values. Copy them into TESTING.md. |
 
-If C1 shows **Rejected start** with "Not Authorized" or similar, the project token can read but not deploy. Switch to the fallback: create a **workspace** token at railway.com/account/tokens, select your workspace, and set `CONTROL_RAILWAY_TOKEN_KIND=workspace`. Record this in TESTING.md and DECISIONS.md, because it's broader access.
+📸 **E07**: the signed-in panel. 📝 **E08**: the `rate_limit_headers` log line.
 
-**D. Leaks and logs**
+### C. The core flow
+
+Open the browser's developer tools (F12) → **Network** before C1.
 
 | # | Do | Expect |
 |---|---|---|
-| D1 | In DevTools → Network, open a few `/api/state` responses and the page HTML; search for the first 8 characters of your token | Not found |
-| D2 | App **Logs** | `{"evt":"audit",...}` lines for each action, no token, no stack traces |
-| D3 | `curl -s https://<app-domain>/login \| grep -c backboard` | `0` (the browser never talks to Railway directly) |
+| C1 | **Double-click** *Start container* | Exactly **one** `POST /api/container`. Headline goes *Start requested* → *Initializing/Building/Deploying*. The Start button turns **hatched with ⊘**. |
+| C2 | Reload the page while it's deploying | Same state returns; Start is still unavailable |
+| C3 | Wait | *Running* with `SUCCESS` appears **only once** the target's Deployments tab shows **Active**. Note how long it took from *Requested*. |
+| C4 | Look at **Public URL** in the panel | **Responding (HTTP 200)**. Open the whoami domain yourself as well. |
+| C5 | *Stop container* → read the dialog → *Stop container* | *Stop requested* → *Removing deployment* → *Stopped* with `REMOVED` |
+| C6 | Open `hello-container` in Railway | **The service still exists**, with its variables and domain. The deployment shows **Removed**. |
+| C7 | *Start container* again | A **new** deployment ID (Facts → Deployment) reaches *Running* |
+| C8 | Stop it again | Back to *Stopped*. Leave it stopped to keep cost near zero. |
 
-**E. Optional evidence for the interview**
+📸 **E09**: C1 mid-deploy, showing the hatched button and the timeline. 📸 **E10**: Network tab showing one POST. 📸 **E11**: C3 Running. 📸 **E12**: C5 Stopped with the Activity log. 📸 **E13**: C6, the target service still present in Railway. 📸 **E14**: C7, a different deployment ID.
 
-- Screenshots of C1, C3, C5 and C6 for the README (real, live-mode ones).
-- Optionally run a `deploymentStop` comparison in Railway's GraphQL playground so you can discuss it. It isn't needed for the app.
+**If C1 shows "Rejected start" with *Not Authorized*:** the project token can read but not deploy. Tell me, then use the fallback:
 
-When every row has a result, update the README's compliance table from ⏳ to ✅ **only for rows you saw yourself.**
+1. Create a **workspace** token at railway.com/account/tokens, choosing your workspace.
+2. Replace `CONTROL_RAILWAY_TOKEN` with it, and set `CONTROL_RAILWAY_TOKEN_KIND=workspace`.
+3. Retry C1. This is broader access, so we'll record it in TESTING.md and DECISIONS.md.
 
-## 9. After the interview
+### D. Leaks and logs
 
-Delete both projects. The delete option is at the bottom of each project's **Settings**. Then confirm the `railway-control` token no longer appears under Tokens.
+| # | Do | Expect |
+|---|---|---|
+| D1 | DevTools → Network: open a few `/api/state` responses and the page itself, and search (Ctrl+F) for the first 8 characters of your token | Not found |
+| D2 | App service → **Logs** | `{"evt":"audit",…}` lines for each action, no token, no stack traces |
+| D3 | `curl -s https://<app-domain>/login \| grep -c backboard` | `0`. The browser never talks to Railway directly. |
+
+📝 **E15**: D1–D3 results in a text file. 📸 **E16**: the audit lines in Logs.
+
+## Part 9: Evidence checklist, and what to send me
+
+| ID | What | Type |
+|---|---|---|
+| E01–E02 | Target Active; whoami page | Screenshots |
+| E03 | `check:live-read` output | Text |
+| E04–E05 | App Active; app Deploy settings (not Variables) | Screenshots |
+| E06 | A1–A4 curl outputs | Text |
+| E07–E08 | Signed-in panel; `rate_limit_headers` log line | Screenshot + text |
+| E09–E14 | Start, one POST, Running, Stopped, service still present, new deployment ID | Screenshots |
+| E15–E16 | Leak checks; audit log lines | Text + screenshot |
+
+**Send me:** the filled-in *Live evidence* table from `docs/TESTING.md`, plus E03, E06, E08 and E15 as text, plus any step where what you saw differed from **Expect**. **Never send the token, the passphrase, the session secret, or a screenshot of the Variables tab.**
+
+After I've reviewed them, the real screenshots replace the mock-mode ones in the README, and the compliance table changes from ⏳ to ✅ only for rows you actually observed.
+
+## Part 10: After the interview
+
+Delete both projects; the delete option is at the bottom of each project's **Settings**. Then confirm the `railway-control` token no longer appears under Tokens.
 
 ---
 
@@ -246,11 +338,13 @@ Delete both projects. The delete option is at the bottom of each project's **Set
 
 | Symptom | Likely cause → fix |
 |---|---|
-| "This app isn't configured yet" | A variable is missing or malformed. The message names it. |
-| Login says "Cross-origin request refused" | The `Origin` header doesn't match the host Railway forwards. Use the Railway-generated domain exactly. If it persists, tell me the request's Origin and Host values. |
-| Build fails on Node version | `package.json` requires Node ≥ 22. Check Railpack picked it up in the build logs. |
-| Target stuck in *Deploying*, then *Failed* | The healthcheck can't reach whoami. Make sure `PORT=8080` **and** `WHOAMI_PORT_NUMBER=8080` are both set on `hello-container`. |
-| *Running* but **Not responding** | The domain's target port isn't 8080, or the domain was generated before the variables were set. Regenerate it. |
-| Unauthorized banner in the app | Token revoked, for another environment, or pasted with spaces. Replace it under Variables, and the app redeploys. |
-| Rate-limit banner | Free plan (100/hour) or many tabs. The app pauses itself until Railway's `Retry-After`. |
-| *Start not confirmed* | A start got no clear answer. Check Deployments in Railway; if nothing new is there, choose **Allow actions again**. The app never retries on its own. |
+| "This app isn't configured yet" | A variable is missing or malformed. The message names it. Fix it under Variables; Railway redeploys. |
+| Sign-in says "Cross-origin request refused" | Use the Railway-generated domain exactly as shown (https, no port). If it persists, send me the request's `Origin` and the page URL. |
+| Build log shows a Node version other than 22 | Something overrides `engines`, e.g. a `RAILPACK_NODE_VERSION` variable. Remove it. |
+| Target stuck *Deploying*, then *Failed* | Railway's healthcheck can't reach whoami. Make sure **both** `PORT=8080` and `WHOAMI_PORT_NUMBER=8080` are set on `hello-container`. |
+| App deploy *Failed* on healthcheck | Healthcheck Path on the **app** must be `/api/health`. Check the deploy logs for `✓ Ready`. |
+| *Running* but **Not responding** | The whoami domain's port isn't 8080, or the domain was generated before the variables. Edit the domain's port or regenerate it. |
+| Unauthorized banner in the app | Token revoked, for another environment, or pasted with a space. Replace it under Variables. |
+| Rate-limit banner | Free plan, or many open tabs. The app pauses itself until Railway's `Retry-After`. |
+| *Start not confirmed* | A start got no clear answer. Check the target's Deployments in Railway; if nothing new is there, click **Allow actions again**. The app never retries by itself. |
+| Settings show a "config file" icon | An old `railway.json` is being read. This repo has none (Railway deprecated it), so check you deployed the latest commit. |

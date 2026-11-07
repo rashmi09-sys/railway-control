@@ -48,7 +48,7 @@
 
 **What if they're on the Free plan?** The at-rest poll interval is computed from the `X-RateLimit-Limit` header, which gives 3 minutes on Free (100/hour) and 20 seconds on Hobby.
 
-**Is it safe with two instances?** No, and `railway.json` pins one replica. The read-before-write check catches most conflicts, including ones started from the dashboard, but two simultaneous starts on two replicas could both pass. I'd use a Postgres advisory lock, not a distributed-lock library.
+**Is it safe with two instances?** No, and the service runs one replica (Railway's default, which the runbook has you confirm). I originally pinned that in `railway.json`, then found Railway deprecated it: new services can't opt in. I removed it rather than leave config that looks enforced but isn't. The read-before-write check catches most conflicts, including ones started from the dashboard, but two simultaneous starts on two replicas could both pass. I'd use a Postgres advisory lock, not a distributed-lock library.
 
 **Why poll instead of the `deployment` subscription?** Rate budget and correctness. A server-side websocket per deployment, fanned out to browsers, is more moving parts for a minute-long transition. I'd revisit it for logs, where latency matters.
 

@@ -32,13 +32,13 @@ Checked on 2026-11-07 against three sources, each of which can be re-checked:
 - **CLI source:** what Railway's own tools call.
 - **Public docs:** quoted below as currently published.
 
-None of this is the live API. **Live confirmation is pending** (DEPLOY.md §5 and §8).
+None of this is the live API. **Live confirmation is pending** (DEPLOY.md Parts 5 and 8).
 
 | Label in UI | GraphQL | Why this one |
 |---|---|---|
 | **Start** | `serviceInstanceDeployV2(environmentId, serviceId): String!` | Creates a new deployment of the service's configured source (our pinned image). **Returns the new deployment ID**, so we track *that* deployment instead of guessing which one is newest. Railway's CLI sends this exact call in its `ServiceInstanceDeploy` operation (`railway functions new` and `push`). |
 | **Stop** | `deploymentRemove(id): Boolean!` on the confirmed active deployment | This is what Railway's own `railway down` calls (`src/commands/down.rs`). Deployment Actions docs: Remove *"will remove the deployment and stop any further project usage."* Deployments reference: removed deployments go *"`Removing` before they are finally `Removed`"*. That's an end state we can observe. |
-| *(setup only)* | Railway dashboard, once (see DEPLOY.md §1) | The target service is created by hand from a pinned image. The app never creates or deletes services, so its write surface is exactly two mutations. *(v0.1 planned a `serviceCreate` script; dropped as unnecessary surface.)* |
+| *(setup only)* | Railway dashboard, once (see DEPLOY.md Part 2) | The target service is created by hand from a pinned image. The app never creates or deletes services, so its write surface is exactly two mutations. *(v0.1 planned a `serviceCreate` script; dropped as unnecessary surface.)* |
 | **Never used** | `serviceDelete` | Deletes the service *and all its deployments*. Out of scope by design. |
 
 **Alternatives considered and rejected:**
@@ -123,7 +123,7 @@ Phase derivation is one pure function over the observation — the single place 
 | Token leak | Server-only module, redacted errors, a test that greps the client build for the token |
 | Costs | One tiny container, removed when stopped; no volumes |
 
-## 9. Live spike (pending: see DEPLOY.md §4 and §7)
+## 9. Live spike (pending: see DEPLOY.md Parts 5 and 8)
 
 1. Project token can read `serviceInstance` and `deployments` for the environment.
 2. `serviceInstanceDeployV2` on an image-source service returns an ID and walks `INITIALIZING → … → SUCCESS`.

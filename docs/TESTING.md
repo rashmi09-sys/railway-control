@@ -6,7 +6,7 @@
 |---|---|---|
 | **Local, simulated Railway** | The app's logic, UI and failure handling behave correctly against a mock that speaks the same GraphQL over the same transport | ✅ Recorded below |
 | **Static verification against Railway's sources** | Every query and mutation is valid against Railway's own schema, the status enum matches, and token and rate-limit handling match the published docs | ✅ Recorded below, with dates |
-| **Live Railway API and deployed app** | It actually works on Railway with a real token | ⏳ **Not yet run.** Nothing in this repo claims otherwise. Fill in *Live evidence* using DEPLOY.md §5 and §8. |
+| **Live Railway API and deployed app** | It actually works on Railway with a real token | ⏳ **Not yet run.** Nothing in this repo claims otherwise. Fill in *Live evidence* using DEPLOY.md Parts 5–8. |
 
 ## How to run
 
@@ -14,7 +14,7 @@
 npm run check                   # typecheck → lint → unit/integration → build → client-bundle leak scan
 npm run build && npm run e2e    # Playwright against `next start` (two mock servers: happy + lost-start)
 CHROME_PATH=/path/to/chrome npm run e2e   # use an installed Chrome
-npm run check:live-read         # READ-ONLY check against the real API (needs env vars; see DEPLOY.md §5)
+npm run check:live-read         # READ-ONLY check against the real API (needs env vars; see DEPLOY.md Part 5)
 ```
 
 Unit and integration tests drive the simulated Railway with a manual clock and per-operation fault injection (`tests/harness.ts`), so there are no sleeps and no timing races.
@@ -87,21 +87,48 @@ Checked 2026-11-07. No live API call was involved.
 | Removed deployments go `Removing` → `Removed` | docs.railway.com/deployments/reference | ✅ |
 | `deploymentStop` is documented ("Stop a running deployment") | docs.railway.com/integrations/api/manage-deployments | ✅. *Earlier docs said otherwise; corrected in DECISIONS.md.* |
 | Dashboard "Completed" status has an API enum value | schema | ❌ none exists. How the API reports it is **unknown**; not expected with whoami |
-| whoami v1.12.0 exists, has `/health`, port from `WHOAMI_PORT_NUMBER` (default 80) | traefik/whoami source at tag v1.12.0 | ✅ |
+| whoami v1.12.0: tag exists; listens on `":" + WHOAMI_PORT_NUMBER` (default 80, ignores `PORT`); `/health` returns 200 by default | traefik/whoami source at tag `v1.12.0` (commit `1ce75d0`) | ✅ from source. **Not run**: compiling third-party code was blocked by this workspace's safety policy |
+| `traefik/whoami:v1.12.0` is published for linux/amd64 | whoami `.goreleaser.yml` at that tag: `dockers_v2` pushes `{{ .Tag }}` to `traefik/whoami` for amd64/arm64/armv7 | ✅ from release config. Docker Hub itself is unreachable from here (proxy 403). **You confirm it in Part 2.** |
+| Railway's builder for new services is Railpack; Node version from `engines.node` | docs (Build configuration); Railpack source `9d1a4ea`, `core/providers/node/node.go` | ✅. `engines` pinned to `22.x`, since a `>=22` range resolves to the newest Node |
+| Railpack installs dev dependencies for the build (`NPM_CONFIG_PRODUCTION=false`) and prunes only with `RAILPACK_PRUNE_DEPS` | Railpack Node docs | ✅. Both cases simulated below |
+| `railway.json` (Config as Code) | docs (Config as Code): *"deprecated… New services cannot opt into Config as Code"*; hard cutoff 2026-12-01 | ⚠️ **Would have been ignored. Removed.** Healthcheck path and replicas are now set in service settings (DEPLOY.md Part 7). |
+| Edge proxy overwrites `X-Forwarded-Host/Proto/For`, `X-Real-IP`; terminates TLS; healthcheck host `healthcheck.railway.app` | Railway reply on Central Station (proxy-trust thread) | ✅. The Origin check prefers `X-Forwarded-Host`; `/api/health` doesn't check the host |
+| API page re-checked: endpoint, headers, limits (Free 100/h, Hobby 1,000/h + 10/s, Pro 10,000/h + 50/s), `RateLimit-Policy`, `X-RateLimit-*`, `Retry-After`, 429; retiring fields marked `@deprecated` | docs.railway.com/integrations/api, 2026-11-07 10:30 IST | ✅ unchanged since the morning check; CLI schema still `5a07ac2` |
+
+## Clean-deploy simulation (local, 2026-11-07)
+
+A fresh copy of exactly the committed files was built and run the way Railpack documents. This is local evidence, **not** a Railway deployment.
+
+| Check | Result |
+|---|---|
+| Files in the clean copy | 73 (no `railway.json`; nothing ignored is needed) |
+| `npm ci` with `NODE_ENV=production`, `NPM_CONFIG_PRODUCTION=false`, `CI=true` | ✅ 388 packages; dev dependencies present for the build |
+| `npm run build` with **no app variables set** | ✅ exit 0. The build doesn't need secrets. |
+| `npm start` with injected `PORT=8137`, `RAILWAY_ENVIRONMENT_ID`, `RAILWAY_PUBLIC_DOMAIN` | ✅ `✓ Ready`. Listening on `0.0.0.0:8137` (kernel socket table) |
+| `/api/health` with `Host: healthcheck.railway.app` | ✅ 200 `{"ok":true}` |
+| Signed out: `/` → `/login`; `/api/state` → 401; start POST → 401 | ✅ |
+| Sign-in with an internal `Host` and `X-Forwarded-Host: <public domain>` | ✅ 200, cookie `HttpOnly; SameSite=Strict; Secure` |
+| Sign-in from another Origin | ✅ 403 |
+| Signed in, Railway unreachable | ✅ typed `network` error, no crash, retry in 20s |
+| Dummy token in state JSON, home HTML, login HTML, server log | ✅ 0 occurrences in each |
+| `RAILWAY_MODE=mock` with `RAILWAY_ENVIRONMENT_ID` set | ✅ refused, with a configuration message |
+| Dev dependencies pruned, then `npm start` | ✅ `/api/health` 200, `/login` 200 |
+| `npm audit --omit=dev` | ✅ 0 vulnerabilities |
+| `npm audit` (including dev) | ⚠️ 8 moderate, all `minimatch` via `eslint-config-next`'s lint plugins. Never executed at runtime. npm's fix is a downgrade to `eslint-config-next@15` (breaking), so not applied. |
 
 ## Live evidence (fill in; leave ⏳ until seen)
 
 | Step (DEPLOY.md) | Observed at | Result / values |
 |---|---|---|
-| §5 read check: HTTP status, GraphQL errors | ⏳ | |
-| §5 `x-ratelimit-limit` / `-remaining` / `-reset` values | ⏳ | |
-| §5 `project`/`environment` names readable with a project token? | ⏳ | |
-| §7 app deployed, `/api/health` → `{"ok":true}` | ⏳ | |
-| §8 A1–A4 unauthenticated access refused | ⏳ | |
-| §8 B1–B4 live mode, correct service, headers logged | ⏳ | |
-| §8 C1 project token can run `serviceInstanceDeployV2` | ⏳ | |
-| §8 C3 time from Requested to Active | ⏳ | |
-| §8 C5 project token can run `deploymentRemove`; REMOVING → REMOVED observed | ⏳ | |
-| §8 C6 service still exists after Stop | ⏳ | |
-| §8 C7 second start gets a new deployment ID | ⏳ | |
-| §8 D1–D3 no token in responses, HTML or logs | ⏳ | |
+| Part 5: read check: HTTP status, GraphQL errors | ⏳ | |
+| Part 5: `x-ratelimit-limit` / `-remaining` / `-reset` values | ⏳ | |
+| Part 5: `project`/`environment` names readable with a project token? | ⏳ | |
+| Part 7: app deployed, `/api/health` → `{"ok":true}` | ⏳ | |
+| Part 8: A1–A4 unauthenticated access refused | ⏳ | |
+| Part 8: B1–B4 live mode, correct service, headers logged | ⏳ | |
+| Part 8: C1 project token can run `serviceInstanceDeployV2` | ⏳ | |
+| Part 8: C3 time from Requested to Active | ⏳ | |
+| Part 8: C5 project token can run `deploymentRemove`; REMOVING → REMOVED observed | ⏳ | |
+| Part 8: C6 service still exists after Stop | ⏳ | |
+| Part 8: C7 second start gets a new deployment ID | ⏳ | |
+| Part 8: D1–D3 no token in responses, HTML or logs | ⏳ | |
