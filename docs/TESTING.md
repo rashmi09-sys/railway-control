@@ -168,6 +168,17 @@ A fresh copy of exactly the committed files was built and run the way Railpack d
 | `npm audit --omit=dev` | ✅ 0 vulnerabilities |
 | `npm audit` (including dev) | ⚠️ 8 moderate, all `minimatch` via `eslint-config-next`'s lint plugins. Never executed at runtime. npm's fix is a downgrade to `eslint-config-next@15` (breaking), so not applied. |
 
+## Final audit (2026-11-07): real issues only
+
+| Issue | Severity | Fix | Proof |
+|---|---|---|---|
+| `acknowledge()` re-read Railway even during a 429 pause. The UI hides the button then, but a direct API call could trigger a read Railway had asked us not to make. | Low (guarantee gap) | Refuse with 429 while rate-limited, like `write()` | Assertion added to the existing 429 test in `controller.test.ts`. It fails on the old code and passes now. |
+| The reachability probe never released the response body, which can hold a socket until GC; it runs every 30s while running | Low (resource) | `await res.body?.cancel()` in `runtime.ts` `httpProbe` | Code review; behaviour unchanged |
+| `.env.example` omitted the `restarting` mock scenario, and didn't warn that `RAILWAY_GRAPHQL_URL` receives the token | Docs | Updated | — |
+| DEPLOY.md Part 8 described elements from earlier layouts, and had no explicit acceptance criteria | Docs | B2/B3/C4/C7 match the current UI; Read/Start/Stop/Restart/No-leaks criteria added, all PENDING | — |
+
+No other bugs were found in the GraphQL documents, lifecycle reconciliation, concurrency, session handling or routes. The judgement calls are listed in ERD "Open questions".
+
 ## Session restart check (real processes, production build, 2026-11-07)
 
 Mock mode, `next start`, the same `SESSION_SECRET` across the restart; curl as two browsers, A and B.

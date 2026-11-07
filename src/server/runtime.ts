@@ -54,6 +54,8 @@ function build(): Runtime {
 const httpProbe: Probe = async (url) => {
   try {
     const res = await fetch(url, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(3000), cache: "no-store" });
+    // Only the status matters. Release the body so the connection isn't held until GC.
+    await res.body?.cancel().catch(() => {});
     return { reachable: res.status < 400, httpStatus: res.status };
   } catch {
     return { reachable: false, httpStatus: null };

@@ -12,6 +12,7 @@ This takes you from no Railway account to a deployed, verified app. No previous 
 
 **Accounts**
 - **Railway**, on the **Hobby** plan (paid; see railway.com/pricing). The Free plan also works, but its API limit is 100 requests/hour, so the app checks only every 3 minutes when idle.
+  **Check first:** if your dashboard shows **Trial expired** / **Limited Access** (it did on 2026-11-07), choose a plan before Part 2. Railway won't deploy anything until you do.
 - **GitHub.**
 
 **On your computer**
@@ -257,6 +258,18 @@ Read check passed. Nothing was changed.
 
 Go through these in order. For each one, write the time and what you saw in `docs/TESTING.md` → **Live evidence**. If something differs from **Expect**, stop and note exactly what you saw. That's a useful finding, not a failure on your part.
 
+### Acceptance criteria (all ⏳ PENDING until observed on your account)
+
+| Flow | Passes when | Steps |
+|---|---|---|
+| **Read** | `check:live-read` prints `Read check passed. Nothing was changed.`, and the signed-in app shows the same deployments and statuses as the target's Deployments tab | Part 5, B1–B4 |
+| **Start** | Exactly one `POST /api/container`; the status line goes *Start requested* → *Initializing/Building/Deploying* → *Running*; *Running* appears only after Railway's tab shows **Active**; the whoami URL answers | C1–C4 |
+| **Stop** | The dialog names the same deployment ID that Railway shows as Active; the status line goes *Stop requested* → *Removing* → *Stopped*; Railway shows **Removed**; the service, its variables and its domain still exist | C5–C6 |
+| **Restart** (Start after Stop) | A **new** deployment ID reaches *Running*; the previous one stays **Removed**; Railway's Deployments tab and the app's Deployments tab list the same IDs and statuses | C7–C8 |
+| **No leaks** | Token absent from pages, API responses and logs; signed-out requests get 401, cross-origin 403 | A1–A5, D1–D3 |
+
+"Restart" here means Stop followed by Start. This app does not call Railway's separate *Restart* deployment action.
+
 ### A. Security (signed out)
 
 | # | Do | Expect |
@@ -276,8 +289,8 @@ Go through these in order. For each one, write the time and what you saw in `doc
 | # | Do | Expect |
 |---|---|---|
 | B1 | Sign in with your `OWNER_PASSPHRASE` | The panel loads, with **no** amber Mock mode banner |
-| B2 | Read the top bar and the panel header | Breadcrumb `control-sandbox / production / hello-container` (or short IDs), and a green **Live** pill with "read just now". In the panel, **Open in Railway** opens the target service. |
-| B3 | Compare the status pill, the raw status tag next to it, and the headline with the target's Deployments tab | They agree: *Stopped* + `REMOVED`, or *Running* + `SUCCESS` |
+| B2 | Read the top bar and the panel header | Breadcrumb `control-sandbox / production / hello-container` (or short IDs) and a **Live** pill with "read just now". On wide screens the `hello-container` node on the left has a purple border (the selected service). |
+| B3 | Compare the status line under the service name, and the badge on the deployment card, with the target's Deployments tab | They agree: *Stopped* + `REMOVED` (or the dashed "There is no active deployment" box), or *Running* + `SUCCESS` |
 | B4 | App service → **Logs**, search `rate_limit_headers` | One line with real `limit` and `remaining` values. Copy them into TESTING.md. |
 
 📸 **E07**: the signed-in panel. 📝 **E08**: the `rate_limit_headers` log line.
@@ -291,13 +304,13 @@ Open the browser's developer tools (F12) → **Network** before C1.
 | C1 | **Double-click** *Start* | Exactly **one** `POST /api/container`. Headline goes *Start requested* → *Initializing/Building/Deploying*. The Start button turns **hatched with ⊘**, and the line under it says why and counts "Waiting …". |
 | C2 | Reload the page while it's deploying | Same state returns; Start is still unavailable |
 | C3 | Wait | *Running* with `SUCCESS` appears **only once** the target's Deployments tab shows **Active**. Note how long it took from *Requested*. |
-| C4 | Look at **Public URL** in the panel | **Responding (HTTP 200)**. Open the whoami domain yourself as well. |
+| C4 | **Details** tab → **Public URL → Check** | **Responding (HTTP 200)**. Open the whoami domain yourself as well. |
 | C5 | *Stop* → read the dialog → *Stop container* | *Stop requested* → *Removing deployment* → *Stopped* with `REMOVED` |
 | C6 | Open `hello-container` in Railway | **The service still exists**, with its variables and domain. The deployment shows **Removed**. |
-| C7 | *Start* again | A **new** deployment ID (in **Details → Deployment**, and as a new top row in **Deployments**, tagged *Started from this app*) reaches *Running*. Compare the Deployments panel with the target's Deployments tab in Railway: same IDs, same statuses. |
+| C7 | *Start* again | A **new** deployment ID (on the deployment card, marked *via this app*) reaches *Running*; the earlier one moves to **History** as `REMOVED`. Compare with the target's Deployments tab in Railway: same IDs, same statuses. |
 | C8 | Stop it again | Back to *Stopped*. Leave it stopped to keep cost near zero. |
 
-📸 **E09**: C1 mid-deploy, showing the hatched button and the Progress track. 📸 **E10**: Network tab showing one POST. 📸 **E11**: C3 Running. 📸 **E12**: C5 Stopped with the Activity log. 📸 **E13**: C6, the target service still present in Railway. 📸 **E14**: C7, a different deployment ID.
+📸 **E09**: C1 mid-deploy, showing the hatched button and the Progress track. 📸 **E10**: Network tab showing one POST. 📸 **E11**: C3 Running. 📸 **E12**: C5 Stopped, then the **Activity** tab. 📸 **E13**: C6, the target service still present in Railway. 📸 **E14**: C7, a different deployment ID.
 
 **If C1 shows "Rejected start" with *Not Authorized*:** the project token can read but not deploy. Tell me, then use the fallback:
 

@@ -354,6 +354,10 @@ export class ContainerController {
     if (this.writeLocked) {
       throw new ActionRefused(409, { kind: "conflict", message: "Another action is being sent.", hint: "Wait for it to finish." });
     }
+    // Deciding re-reads Railway first; during a 429 pause that read must not happen.
+    if (this.now() < this.rateLimitedUntilMs) {
+      throw new ActionRefused(429, rateLimitedView(this.rateLimitedUntilMs));
+    }
     this.writeLocked = true;
     try {
       await this.readInFlight;

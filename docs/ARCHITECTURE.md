@@ -1,6 +1,6 @@
 # Architecture
 
-One Next.js app, one process, no database. It's about 2,700 lines of TypeScript and 1,000 of CSS, excluding blank lines and comments.
+One Next.js app, one process, no database. Why it's shaped this way: [ERD.md](ERD.md).
 
 The app is a **controller** that starts and stops a separate **target** service on Railway, `traefik/whoami`, which lives in its own project. The controller never runs the workload itself.
 
@@ -52,7 +52,7 @@ Read `src/server/controller.ts` first, then `src/domain/phase.ts`.
 3. **Controller.**
    - Takes the write lock. If another write is in progress, it returns 409 `conflict`.
    - Does a **fresh read**, bypassing the cache, and re-derives the phase. If Start no longer makes sense, it returns 409 with the current state.
-   - Records `attempted`, bumps the write epoch, and sends `serviceInstanceDeployV2`.
+   - Records `attempted` and sends `serviceInstanceDeployV2` once. When the call returns (whatever the outcome), it bumps the write epoch, so only reads that start *after* this point can resolve the write.
 4. **Outcome.** One of three:
    - **Accepted:** `pending = {kind:"start", state:"accepted", deploymentId}`.
    - **Rejected (definite):** the error is shown and nothing is pending.
@@ -138,20 +138,6 @@ The server returns `nextPollMs`:
 
 Tabs share one upstream read per 2.5 seconds. On Hobby, one open tab at rest is about 180 requests per hour. A start/stop cycle adds about 30. With no tab open, polling stops entirely.
 
-## Assumptions (each one is checked before or during the live run)
+## Assumptions and limitations
 
-- The controller runs **one replica**. DEPLOY.md has you confirm this in the dashboard.
-- `serviceInstanceDeployV2` deploys the service's configured image source. It is not "redeploy the last build".
-- Removed deployments go `REMOVING` → `REMOVED`, and the service, variables and domain survive.
-- The project token can run both mutations. Railway's docs don't list per-mutation token scopes; this is checked in DEPLOY.md Part 8.
-- `X-Real-IP` is set by Railway's edge, so it can identify a login client.
-
-## Limitations
-
-- **One process.** Two replicas would each have their own lock, and two simultaneous Starts could both pass the read-before-write check. The fix is a shared lock, such as a Postgres advisory lock.
-- **State is lost on restart.** The pending operation and the activity list live in memory. `{"evt":"audit"}` lines in Railway's logs are the durable copy.
-- **A restart signs the owner out.** Sessions are bound to the process (ENGINEERING-DECISIONS #7), so no signed-out cookie can come back after a restart.
-- **The timeline shows what was observed.** A status that lasts less than one poll interval may not appear.
-- **Reachability means *this server* can reach the domain.** It says nothing about reachability from anywhere else. The probe runs inline with a read, at most every 30 seconds, and only while Railway reports the deployment as running.
-- **No cancel** for an in-progress build.
-- **Not validated live.** The live read check and the DEPLOY.md Part 8 write checks are still pending.
+Kept in one place: [ERD.md → Notes](ERD.md#notes), which separates demonstrated facts, assumptions (each with the step that checks it) and deliberate limits.

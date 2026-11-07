@@ -24,7 +24,7 @@ Research done 2026-11-07. Every claim links to its source. Where a source was si
 
 | Source | Verified point | Implication here |
 |---|---|---|
-| [How We Work (2021)](https://blog.railway.com/p/how-we-work) | "Any feature of consequence should have an ERD." | Keep `ENGINEERING-REQUIREMENTS.md` current; record decisions in writing |
+| [How We Work (2021)](https://blog.railway.com/p/how-we-work) | "Any feature of consequence should have an ERD." | Keep `docs/ERD.md` current; record decisions in writing |
 | [Vol. II (2023)](https://blog.railway.com/p/how-we-work-volume-ii) | Single DRIs; "We write everything down so we have a forced, infinite, indexable history"; craft means "above reasonable expectations" | Decisions doc with alternatives; an activity log the next engineer can read |
 | [Vol. III (2024)](https://blog.railway.com/p/how-we-work-volume-iii) | Ship a v0, then expand; "strong run-books and rotational knowledge transfer to mitigate bus factor" | A runbook (DEPLOY.md) is part of the product. Prefer a solid v0 over breadth. |
 | [Vol. IV (2025)](https://blog.railway.com/p/how-we-work-volume-iv) | "Focus on the core, fulfill users needs, build the aha moment, leave everything else"; "just stop polishing stuff" | Resist feature creep. The "aha" is *pressing Start and trusting what you see*. |

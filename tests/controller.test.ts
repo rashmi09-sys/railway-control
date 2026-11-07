@@ -376,6 +376,8 @@ describe("reads", () => {
     h.advance(10_000);
     await h.controller.getState();
     expect((await refused(h.controller.start())).status).toBe(429);
+    // The owner decision re-reads Railway too, so it is refused as well (even called directly).
+    expect((await refused(h.controller.acknowledge("any-operation"))).status).toBe(429);
     expect(h.calls.length).toBe(calls); // nothing sent while limited
 
     h.advance(21_000);

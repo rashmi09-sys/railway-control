@@ -1,141 +1,99 @@
 # Interview prep
 
-These are honest answers. Where something isn't proven, I say so, and you should say so in the interview too.
+Every claim below can be pointed to in the code. Where something isn't proven, say so: live Railway validation is ⏳ PENDING until DEPLOY.md Part 8 has run.
 
-## 5-minute demo (live, once DEPLOY.md Part 8 has passed)
+## Read these before the interview (in this order, about 45 minutes)
 
-1. **Sign in.** "Single owner. The Railway token never reaches the browser; `npm run check:bundle` proves it on every build."
-2. **Stopped.**
-   - Point to the breadcrumb (project / environment / service), so it's clear which thing is being controlled.
-   - Point to the freshness pill: "Live, read 3s ago". (In mock mode it says **Simulated**: "Live" is reserved for real Railway reads.)
-   - Point to the raw `REMOVED` enum shown next to the human label.
-   - Point to the sentence under Start that names the image and says usage is billed.
-3. **Start.**
-   - The pill pulses. The Progress track fills in, left to right, with the statuses the app actually observed. The dashed *Active* stage is marked "not yet seen".
-   - The Deployments panel shows Railway's own list, with the new row tagged *Started from this app*. Open an Activity row to show its raw fields: "this is how I'd match it to Railway's logs."
-   - The button stays where it was but becomes unavailable, and the text underneath says why. "Waiting 12s" counts up.
-4. **Reload mid-deploy.** The page shows the same state, because the state lives on the server.
-5. **Running.** "Railway says SUCCESS. Separately, the public URL answers HTTP 200. Those are two different facts, so the page shows two different badges."
-6. **Stop.** The dialog lists what is kept (the service, its variables and its domain) and how to undo. Then open the Railway dashboard: the service is still there, and the deployment shows Removed.
-7. **Activity.** Sent → Accepted → Observed. This is an audit trail that separates what was intended from what was seen.
-8. **Optional: the hard case.** Run `MOCK_SCENARIO=lost-start` locally and show *Start not confirmed* followed by the owner decision.
-
-## 30-minute code walkthrough
-
-| Min | File | Point |
+| File | Functions / symbols | Why |
 |---|---|---|
-| 3 | `docs/ENGINEERING-DECISIONS.md` #1–3 | Remove vs Stop, V2, the ambiguous-write rule |
-| 3 | `server/railway/operations.ts` | Four fixed documents; parsers that refuse to guess |
-| 3 | `server/railway/client.ts` | One typed error; **`ambiguous`** is the field that matters |
-| 4 | `domain/phase.ts` | A pure function; pending can only add caution; `restarting` |
-| 9 | `server/controller.ts` | Single-flight reads → write lock → fresh read → epoch → evidence → owner decision → late watch → `blockActions` |
-| 3 | `components/useControlState.ts` | Deadlines, `isNewer`, no resends |
-| 2 | `components/presentation.ts` + `ui/Button.tsx` | UI rules as pure functions; `aria-disabled` with a visible reason |
-| 3 | `tests/controller.test.ts` | The ambiguous-write and stale-read tests |
+| `src/server/controller.ts` | `write`, `start`, `stop` (with `precheck`), `acknowledge`, `resolvePending`, `checkLateWatch`, `snapshot` and `blockActions`, `pollInterval` | All coordination and every guarantee lives here |
+| `src/server/railway/client.ts` | `execute`, `RailwayApiError.ambiguous`, `parseRetryAfter` | Where "did it happen?" is decided per failure type |
+| `src/server/railway/operations.ts` | `STATE_QUERY`, `START_MUTATION`, `STOP_MUTATION`, `parseState` | The only four GraphQL documents the app can send |
+| `src/domain/phase.ts` | `derivePhase`, `DECISION_AFTER_MS`, `RISK`, `UNHEALTHY_INSTANCE` | Pure state → screen; "pending can only add caution" |
+| `src/server/session.ts`, `src/server/http.ts` | `createSessionToken`/`verifySessionToken` (process epoch), `revokeSessions`, `LoginThrottle`, `guardMutation`, `sameOrigin`, `readJsonBody` | The security boundary |
+| `src/components/useControlState.ts` | the poll loop, `isNewer`, `act` | Deadlines, no resends, out-of-order responses dropped |
+| `tests/controller.test.ts` | "ambiguous writes…", "429…", "allowing actions again never resends…" | The hard cases, tested |
 
-## Hard questions, honest answers
+## 30-minute walkthrough
 
-**How is the frontend structured?**
-- `useControlState` owns polling and actions.
-- `presentation.ts` is pure and unit-tested. It decides labels, tones, freshness, and why a button is unavailable.
-- Components compose five primitives (Button, StatusPill, Callout, CopyId, Time). There's no global store, because there is exactly one piece of shared state: the server's `ControlState`.
-- `Time` uses one `useSyncExternalStore` clock, so only the time labels re-render each second.
+| Min | Topic | Show | Say |
+|---|---|---|---|
+| 0–3 | **1. Problem and product** | The live app (or mock), Running state | "A mutation's answer says almost nothing about the container. The product is telling the owner the truth while it happens." |
+| 3–7 | **2. Architecture** | ERD diagram; `runtime.ts` → `controller.ts` | One process, one stateful object. The browser renders `ControlState`. A `server-only` boundary, plus a bundle scan. |
+| 7–11 | **3. GraphQL lifecycle** | `operations.ts`; `schema.test.ts` | Start = `serviceInstanceDeployV2` (returns the ID we track). Stop = `deploymentRemove` (same call as `railway down`). One read per poll includes `activeDeployments` and `instances { status }`. |
+| 11–18 | **4. Uncertain writes** | `client.ts` `ambiguous`; `controller.write` → `resolvePending` → `acknowledge` → `checkLateWatch`; the decision screenshot | Never retried, never assumed failed. Resolved by evidence (a new ID, or `REMOVING`) using a write epoch. The owner decision sends nothing and states the duplicate risk. |
+| 18–22 | **5. Security and reliability** | `session.ts`, `http.ts`, `next.config.ts`; `blockActions`; `pollInterval` | Token server-only. `__Host-` HttpOnly cookie bound to the process. Origin check. 2 KB JSON bodies. Login throttle. Stale data blocks actions. Polling sized to the rate limit, and 429 → stop until `Retry-After`. |
+| 22–25 | **6. Testing** | `npm run check`; test names; e2e | Mock mode over the *same transport*. 152 unit/integration tests and 9 e2e. Schema validation against Railway's published schema. Honest gap: nothing live yet. |
+| 25–28 | **7. Trade-offs** | ERD "What changes at scale" | One replica, in-memory state, no DB or queue, and why each was the right call *for this scope*. |
+| 28–30 | **8. Another week** | — | The list below. |
 
-**What's the state model?**
-- The server holds the observation, the pending operation and the audit.
-- `derivePhase` is a pure function that maps those to one of nine phases.
-- The browser's own state is only "a request is in flight" and "the last action failed".
+## Hard questions, with answers from the code
 
-**What happens to an uncertain write?**
-- It is never retried and never assumed to have failed.
-- Start and Stop are blocked while the app looks for evidence: a new deployment ID, or the target going to REMOVING.
-- After 20 seconds the wording changes and the owner is offered **Allow actions again**, with a **Risk** line: pressing Start again could create a second deployment, and allowing actions sends nothing. That decision is bound to the operation ID, re-checked against a fresh read, and logged, and the app keeps watching afterwards. The decision never calls Railway. Only a later, explicit Start does.
-- One sentence: "Time changes the wording, never the conclusion."
+**"Your Start timed out. What happens?"**
+- `execute` throws `RailwayApiError` with `ambiguous: true` (timeout, network, 5xx or an unparseable body).
+- `write` stores `pending = {state:"unconfirmed", knownIds}` and records it in Activity. Nothing is retried.
+- Each later read whose epoch is at least the write's runs `resolvePending`. A deployment ID absent from `knownIds` is the evidence.
+- After 20 seconds, `derivePhase` offers `acknowledge`, with `RISK.unconfirmedStart`.
 
-**How do you prevent duplicate deployments?**
-- One click sends at most one request. There's a synchronous guard in the hook, plus the server's write lock.
-- The server never retries.
-- It reads fresh before every write and refuses if something is already in progress.
-- While a write is in doubt, it refuses new writes.
-- **What it can't prevent:** an ambiguous write that Railway *did* apply, followed by the owner choosing "Allow actions again" before it shows up. The late-arrival watch makes that visible, but there is no idempotency key, so exactly-once is impossible. I don't claim it.
+**"Can a user create two deployments?"**
+- Not by double-clicking: there's a synchronous guard in `act`, plus `writeLocked`.
+- Not by two tabs: there's one controller, and the fresh read before every write returns 409 when Start isn't available.
+- Yes in one case: the first Start *did* land, but Railway hadn't listed it yet, and the owner chose "Allow actions again" and pressed Start. That's why the decision box states the risk. `checkLateWatch` then records "Railway did receive a start".
+- Exactly-once needs an idempotency key Railway doesn't document. I don't claim it.
 
-**What if two users click Start at the same moment?**
-- On one replica, the write lock serialises them. The second request reads fresh, sees a deployment in progress, and gets 409 with the current state. The UI shows it, with no error toast storm.
-- From the Railway dashboard at the same instant: the app's fresh read catches it if Railway has already listed it. Otherwise both deploy, and Railway's own one-deployment-per-service rule replaces the older one. The app follows the ID it was given and shows both in the activity list.
+**"Two replicas?"**
+- Unsafe, and documented. `writeLocked` and `pending` are per process, and sessions are bound to a per-process epoch, so a cookie from replica A fails on B.
+- The fix is Postgres: an advisory lock around fresh-read-then-write, plus a `pending_operations` row and an epoch row. That's ERD "What changes at scale".
 
-**What about multiple replicas?**
-- Unsafe today, and documented. Each replica has its own lock and pending operation.
-- The fix is a Postgres advisory lock around the fresh-read-then-write section, with the pending operation in a row.
-- I wouldn't reach for Redis locks or a distributed-lock library first.
+**"What's the source of truth?"**
+- Railway. `derivePhase` only produces *Running*/*Stopped* from Railway's status, and a pending write can only add caution (`phase.test.ts`).
+- While reads fail, `snapshot` applies `blockActions`, and the UI says "last known".
 
-**What's the source of truth?**
-- Railway. The app never shows Running or Stopped unless Railway reported it.
-- Its own memory adds caution only: blocking, "requested", "not confirmed".
-- When reads fail, the screen says **Stale** and "last known", and it blocks actions.
+**"How is the token protected?"**
+- `config.ts` reads it; `transport.ts` sends it only as a header to the API URL.
+- `client.ts` redacts it from any error text.
+- `server-only` prevents client imports, and `check-bundle-secrets.mjs` scans the built JavaScript for the header name, API host, operation names and the token value.
+- Logs carry Railway's message, never request headers.
 
-**How is the token secured?**
-- It's a **project token** scoped to one environment of the *target* project, kept in the controller's Railway variables.
-- It's only used in server modules marked `server-only`, and only sent as a header to `backboard.railway.com`.
-- The bundle scan checks for the token value and the header name.
-- It is never logged: errors carry Railway's message, never request headers.
-- The browser holds an HMAC session cookie (`__Host-`, HttpOnly, SameSite=Strict). Mutations also need a same-origin Origin header.
-- Sign-out revokes every session, and sessions are bound to the server process. A restart can't revive a signed-out cookie; the cost is signing in again after each deploy.
+**"Why not Temporal, a queue or a DB?"**
+- The open question is "did Railway apply it?", and none of those answers it. Temporal would *retry* the activity, which is exactly the risk without an idempotency key.
+- A DB solves restart amnesia and multi-replica locking, both documented limits for one owner on one replica.
 
-**Why not Temporal, queues or a database?**
-- The hard problem is "did Railway apply it?". A workflow engine doesn't answer that without an idempotency key on Railway's side. It would retry *more* confidently, which is the opposite of what's needed.
-- A database fixes restart amnesia and multi-replica locking. Both are real but documented limits for a single-owner tool on one replica.
-- I'd add Postgres the day there's a second replica or a second user, not before.
+**"Why polling, not subscriptions or webhooks?"**
+- One service, transitions of about a minute, and a rate budget that `pollInterval` respects. 3s during transitions, about 20% of the hourly limit at rest, and paused on 429.
+- At many services, I'd switch to events plus a reconciliation sweep.
 
-**What about 100 services? 10,000?**
-- **100:**
-  - Keep a config allowlist and one controller per service ID.
-  - Batch reads into one GraphQL query with aliases.
-  - Move polling server-side to a single loop.
-  - The rate budget is the constraint: on Pro (10,000/hour), 100 services at 20-second intervals is 18,000/hour. That's too much, so adaptive polling only ticks fast for services in transition.
-- **10,000:**
-  - Polling is dead. Use Railway's webhooks or subscriptions to receive events, and keep a reconciliation sweep as the safety net.
-  - Postgres holds desired state, pending operations and audit, with a lease per service.
-  - Workers are sharded by service, with writes rate-limited per workspace token.
-  - The UI becomes a list with filters, and the single-service panel becomes the detail view.
+**"What if Railway's response changes shape?"**
+- The `parse*` functions throw `invalid_response` rather than guess, and the UI shows it.
+- `schema.test.ts` validates every document against the vendored schema and fails on deprecated fields.
+- `check:live-read` confirms it against the live API before any mutation.
 
-**How would you monitor it?**
-- The structured logs (`{"evt":...}`) already exist: audit, sign-in failures, rate-limit headers, config problems.
-- Next I'd add:
-  - alerts on `unconfirmed` writes, which should be rare;
-  - an alert on `rate_limited`;
-  - an alert when the time from Start to Active exceeds the p95;
-  - a synthetic check that signs in and reads state every 5 minutes.
-- Railway's log explorer and observability dashboard cover the rest.
+**"How do you monitor it?"**
+- Structured log lines: `{"evt":"audit"}` per action, plus `rate_limit_headers`, `rate_limit_low`, `read_failed` and `sign_in_failed`.
+- I'd alert on `unconfirmed` writes and repeated `read_failed`, and add a synthetic sign-in-and-read every 5 minutes.
 
-**What would you do with another week?**
-1. Run the live spike and record real responses as contract fixtures, so the mock is replaced by replays.
-2. Persist the pending operation and audit, as a single SQLite or Postgres table.
-3. A nonce-based CSP.
-4. Show deployment logs for failed starts, using `deploymentLogs` streamed over SSE.
+**"What did you get wrong along the way?"**
+- An early version auto-cleared unconfirmed writes after 30 seconds, a timer posing as evidence.
+- A global login lockout let anyone lock out the owner.
+- Signed-out cookies came back after a restart.
+- The mock sent `instances` in the wrong shape, so *Restarting* was unreachable.
+- An unconfirmed start was labelled "Accepted by Railway".
+- `acknowledge` could re-read Railway during a 429 pause (fixed in the final audit).
+- Each was found by review or tests, fixed, and has a regression test.
+
+## Weaknesses, said plainly
+
+- **Not yet run against the live API.** Project-token mutation scope, real headers and timings are open (ERD "Open questions").
+- **One replica.** An unconfirmed write and the activity list are lost on restart, and a restart signs the owner out.
+- **The CSP keeps `'unsafe-inline'` for scripts.** That's Next.js bootstrap. No user HTML is rendered, and `connect-src 'self'`.
+- **A GraphQL error inside a 200 on a mutation is treated as a definite rejection.** It's an assumption: Railway doesn't document partial application.
+- **The evidence heuristic can adopt a deployment someone else started in the same window.** The Activity tab makes it visible.
+- **Short statuses can be missed between polls**, and the UI says so.
+
+## With another week
+
+1. Run the live validation, then replay recorded live responses as contract fixtures in place of hand-written mock behaviour.
+2. Persist the pending operation, the audit and the session epoch in one small Postgres schema. That also unlocks a second replica, via an advisory lock.
+3. Show failed-build logs (`deploymentLogs`) inline when a Start fails.
+4. A nonce-based CSP via middleware.
 5. Ask Railway whether an idempotency key exists or is planned for deploy mutations.
-
-**What did you deliberately not build?**
-- Logs, metrics, multiple services, image choice, OAuth, cancel-build, a database, a light theme.
-- Each would be easy to add, and none makes start/stop more trustworthy.
-
-**What did you get wrong along the way?**
-- The first version cleared unconfirmed starts after 30 seconds. That was the exact assumption the design was meant to avoid; the audit caught it.
-- I misread the docs as saying `deploymentStop` was undocumented.
-- I used `railway.json` to pin replicas, then found it deprecated and removed it.
-- In this pass:
-  - a single global login throttle that let anyone lock me out;
-  - error messages that named missing environment variables;
-  - stale data still offering Stop;
-  - `SUCCESS` shown as Running while the instance crash-looped.
-- In the final pass:
-  - after a restart, a signed-out cookie worked again until it expired;
-  - a sign-out didn't revoke a cookie issued in the same millisecond;
-  - mock mode showed a green **Live** pill and "Responding (HTTP 200)" for a request it never made;
-  - a refused stop (the deployment changed after you confirmed) was logged as "Sent deploymentRemove" although nothing was sent.
-- All of these are fixed and covered by tests.
-
-## Things to say plainly
-
-- "Everything here is verified in mock mode. Live Railway behaviour is pending until I run DEPLOY.md Part 8 on a disposable project."
-- "At most one app-initiated write per click. Not exactly-once."
-- "One replica, by design. Here's what breaks with two."
