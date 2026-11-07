@@ -13,7 +13,7 @@ import type {
   TimelineEntry,
 } from "@/domain/types";
 import { dashboardUrl, type Target } from "./config";
-import { execute, RailwayApiError } from "./railway/client";
+import { execute, RailwayApiError, type RateLimitInfo } from "./railway/client";
 import {
   NAMES_QUERY,
   parseNames,
@@ -55,16 +55,28 @@ interface InternalPending {
   op: PendingOperation;
   /** Write epoch after this write returned. Only reads started at or after it may resolve it. */
   epoch: number;
-  requestedAtMs: number;
-  /** For an unconfirmed start: deployment IDs that existed before we sent it. */
+  /** For a start: every deployment ID that existed before we sent it. A new one is evidence. */
   knownIds: ReadonlySet<string>;
 }
 
+/**
+ * After the owner chose to stop waiting on an unconfirmed write, we keep
+ * looking for it. If it turns out Railway did receive it, the activity log
+ * says so. (What the UI *shows* never depended on this: it comes from Railway.)
+ */
+type LateWatch = { kind: "start"; knownIds: Set<string> } | { kind: "stop"; deploymentId: string };
+
 const FAST_POLL_MS = 3_000;
 const SLOW_POLL_MS = 20_000;
+/**
+ * Share of the hourly limit that at-rest polling may use. Railway documents
+ * 100 req/h on Free and 1,000 on Hobby; 20% keeps Hobby at the 20s floor and
+ * slows Free to 3 minutes at rest, leaving room for transitions and writes.
+ */
+const AT_REST_BUDGET = 0.2;
+/** Below this share of the window remaining, poll much less often. */
+const LOW_REMAINING = 0.1;
 const MAX_CACHE_MS = 2_500; // coalesce reads from many tabs into one upstream call
-const UNCONFIRMED_GIVE_UP_MS = 30_000;
-const PENDING_GIVE_UP_MS = 15 * 60_000;
 const REACHABILITY_TTL_MS = 30_000;
 const AUDIT_LIMIT = 30;
 
@@ -74,7 +86,9 @@ const AUDIT_LIMIT = 30;
  * Guarantees, in plain terms:
  *  - At most one write in flight (in-memory lock — safe within ONE process only).
  *  - Before any write we read Railway fresh and refuse if the state doesn't allow it.
- *  - A write whose outcome is unknown is never retried; we reconcile by reading.
+ *  - A write whose outcome is unknown is never retried and never assumed to have
+ *    failed. It resolves only on evidence from Railway, or when the owner,
+ *    told what we know and don't know, explicitly chooses to stop waiting.
  *  - Many browser tabs share one upstream read.
  *  - After a 429 we stop calling Railway until Retry-After has passed.
  */
@@ -87,11 +101,14 @@ export class ContainerController {
   private lastError: ErrorView | null = null;
   private rateLimitedUntilMs = 0;
   private pending: InternalPending | null = null;
+  private lateWatch: LateWatch | null = null;
   private writeLocked = false;
   private writeEpoch = 0;
   private readonly timelines = new Map<string, TimelineEntry[]>();
   private readonly audit: AuditEntry[] = [];
   private names: { projectName: string | null; environmentName: string | null } | null = null;
+  private rateLimit: RateLimitInfo = { limit: null, remaining: null, reset: null };
+  private loggedRateLimit = false;
   private reachability: { value: Reachability; atMs: number } | null = null;
 
   private readonly now: () => number;
@@ -147,11 +164,16 @@ export class ContainerController {
       };
       this.observedAtMs = this.now();
       this.lastError = null;
-      if (rateLimit.remaining !== null && rateLimit.remaining < 50) {
-        this.log({ evt: "rate_limit_low", remaining: rateLimit.remaining, limit: rateLimit.limit });
+      this.rateLimit = rateLimit;
+      // Record the real headers once per process, so the live smoke test can confirm them.
+      if (!this.loggedRateLimit) {
+        this.loggedRateLimit = true;
+        this.log({ evt: "rate_limit_headers", ...rateLimit });
       }
+      if (this.isRateLimitLow()) this.log({ evt: "rate_limit_low", ...rateLimit });
       this.recordTimeline(this.observation);
       this.resolvePending(this.observation, epochAtStart);
+      this.checkLateWatch(this.observation);
       this.version++;
     } catch (err) {
       this.handleReadError(err);
@@ -189,16 +211,17 @@ export class ContainerController {
   start(): Promise<ControlState> {
     return this.write("start", async (obsBefore) => {
       const knownIds = new Set(obsBefore.deployments.map((d) => d.id));
+      const requestedAt = iso(this.now());
       try {
         const { data } = await this.mutate("ControlStart", START_MUTATION, {
           environmentId: this.deps.target.environmentId,
           serviceId: this.deps.target.serviceId,
         });
         const deploymentId = parseStart(data);
-        return { op: { kind: "start", state: "accepted", deploymentId, requestedAt: iso(this.now()) }, knownIds };
+        return { op: { id: randomUUID(), kind: "start", state: "accepted", deploymentId, requestedAt }, knownIds };
       } catch (err) {
         if (err instanceof RailwayApiError && err.ambiguous) {
-          return { op: { kind: "start", state: "unconfirmed", requestedAt: iso(this.now()) }, knownIds, err };
+          return { op: { id: randomUUID(), kind: "start", state: "unconfirmed", requestedAt }, knownIds, err };
         }
         throw err;
       }
@@ -219,13 +242,14 @@ export class ContainerController {
           hint: "Review the current state and confirm again.",
         });
       }
+      const requestedAt = iso(this.now());
       try {
         const { data } = await this.mutate("ControlStop", STOP_MUTATION, { id: targetId });
         parseStop(data);
-        return { op: { kind: "stop", state: "accepted", deploymentId: targetId, requestedAt: iso(this.now()) }, knownIds: new Set() };
+        return { op: { id: randomUUID(), kind: "stop", state: "accepted", deploymentId: targetId, requestedAt }, knownIds: new Set() };
       } catch (err) {
         if (err instanceof RailwayApiError && err.ambiguous) {
-          return { op: { kind: "stop", state: "unconfirmed", deploymentId: targetId, requestedAt: iso(this.now()) }, knownIds: new Set(), err };
+          return { op: { id: randomUUID(), kind: "stop", state: "unconfirmed", deploymentId: targetId, requestedAt }, knownIds: new Set(), err };
         }
         throw err;
       }
@@ -255,13 +279,13 @@ export class ContainerController {
       if (!obs || this.lastError) {
         throw new ActionRefused(this.lastError?.kind === "rate_limited" ? 429 : 503, this.lastError ?? { kind: "network", message: "Railway state is unknown.", hint: "Refresh and try again." });
       }
-      const view = derivePhase(obs, this.pending?.op ?? null);
+      const view = derivePhase(obs, this.pending?.op ?? null, this.now());
       const availability = view[kind];
       if (!availability.enabled) {
         throw new ActionRefused(409, { kind: "graphql", message: availability.reason ?? "Not allowed right now.", hint: "The view has been refreshed." });
       }
 
-      this.record({ action: kind, outcome: "attempted", detail: `Sending ${kind === "start" ? "serviceInstanceDeployV2" : "deploymentRemove"}` });
+      this.record({ action: kind, outcome: "attempted", detail: `Sent ${kind === "start" ? "serviceInstanceDeployV2" : "deploymentRemove"}` });
       let result;
       try {
         result = await send(obs, view);
@@ -275,12 +299,14 @@ export class ContainerController {
         this.writeEpoch++;
       }
 
-      this.pending = { op: result.op, epoch: this.writeEpoch, requestedAtMs: this.now(), knownIds: result.knownIds };
+      this.pending = { op: result.op, epoch: this.writeEpoch, knownIds: result.knownIds };
       const id = "deploymentId" in result.op ? result.op.deploymentId : undefined;
+      // Our own new deployment is not a "late arrival" from an earlier dismissed start.
+      if (this.lateWatch?.kind === "start" && id) this.lateWatch.knownIds.add(id);
       if (result.op.state === "accepted") {
-        this.record({ action: kind, outcome: "accepted", deploymentId: id, detail: "Railway accepted the request" });
+        this.record({ action: kind, outcome: "accepted", deploymentId: id, detail: kind === "start" ? "Railway accepted the start and returned this deployment ID" : "Railway accepted the stop" });
       } else {
-        this.record({ action: kind, outcome: "unconfirmed", deploymentId: id, detail: `${result.err?.message ?? "No clear answer"} — not retrying; reconciling` });
+        this.record({ action: kind, outcome: "unconfirmed", deploymentId: id, detail: `${result.err?.message ?? "No clear answer."} Not retrying; checking Railway instead.` });
       }
       this.version++;
     } finally {
@@ -302,46 +328,112 @@ export class ContainerController {
 
   // ── Reconciliation ─────────────────────────────────────────────────────
 
+  /**
+   * The owner has seen that a pending operation has no evidence yet and chooses
+   * to stop waiting. Applies only to the exact operation they were shown, only
+   * once Railway has been re-read, and only if it still has no evidence.
+   */
+  async acknowledge(operationId: string): Promise<ControlState> {
+    if (this.writeLocked) {
+      throw new ActionRefused(409, { kind: "graphql", message: "Another action is being sent.", hint: "Wait for it to finish." });
+    }
+    this.writeLocked = true;
+    try {
+      await this.readInFlight;
+      await this.refresh();
+      const p = this.pending;
+      if (!p || p.op.id !== operationId) {
+        throw new ActionRefused(409, { kind: "graphql", message: "That request has already been resolved.", hint: "The view has been refreshed." });
+      }
+      if (!this.observation || this.lastError) {
+        throw new ActionRefused(503, this.lastError ?? { kind: "network", message: "Railway state is unknown.", hint: "Refresh and try again." });
+      }
+      const view = derivePhase(this.observation, p.op, this.now());
+      if (view.acknowledge?.operationId !== operationId) {
+        throw new ActionRefused(409, { kind: "graphql", message: "Railway now shows progress on this request.", hint: "The view has been refreshed." });
+      }
+
+      const { op } = p;
+      if (op.kind === "start") {
+        const known = new Set(p.knownIds);
+        if (op.state === "accepted") known.add(op.deploymentId);
+        this.lateWatch = { kind: "start", knownIds: known };
+      } else {
+        this.lateWatch = { kind: "stop", deploymentId: op.deploymentId };
+      }
+      this.pending = null;
+      this.record({
+        action: "reconcile",
+        outcome: "acknowledged",
+        deploymentId: "deploymentId" in op ? op.deploymentId : undefined,
+        detail: `Owner allowed actions again without confirmation that the ${op.kind} reached Railway. Still watching for it.`,
+      });
+      this.version++;
+      return this.snapshot();
+    } finally {
+      this.writeLocked = false;
+    }
+  }
+
   private resolvePending(obs: Observation, readEpoch: number): void {
     const p = this.pending;
     if (!p) return;
     // A read that began before the write returned can't tell us about the write.
     if (readEpoch < p.epoch) return;
-
-    const age = this.now() - p.requestedAtMs;
     const { op } = p;
 
     if (op.state === "unconfirmed") {
       if (op.kind === "start") {
         const appeared = obs.deployments.find((d) => !p.knownIds.has(d.id));
         if (appeared) {
-          this.pending = { ...p, op: { kind: "start", state: "accepted", deploymentId: appeared.id, requestedAt: op.requestedAt } };
-          this.record({ action: "start", outcome: "accepted", deploymentId: appeared.id, detail: "Confirmed by reading Railway: the start did go through" });
+          this.pending = { ...p, op: { id: op.id, kind: "start", state: "accepted", deploymentId: appeared.id, requestedAt: op.requestedAt } };
+          this.record({ action: "start", outcome: "accepted", deploymentId: appeared.id, detail: "Confirmed by reading Railway: a new deployment appeared after the unclear start" });
           return this.resolvePending(obs, readEpoch);
         }
       } else {
         const target = obs.deployments.find((d) => d.id === op.deploymentId);
         if (target && (target.status === "REMOVING" || target.status === "REMOVED")) {
           this.pending = { ...p, op: { ...op, state: "accepted" } };
-          this.record({ action: "stop", outcome: "accepted", deploymentId: op.deploymentId, detail: "Confirmed by reading Railway: the stop did go through" });
+          this.record({ action: "stop", outcome: "accepted", deploymentId: op.deploymentId, detail: "Confirmed by reading Railway: the deployment began removing" });
           return this.resolvePending(obs, readEpoch);
         }
       }
-      if (age > UNCONFIRMED_GIVE_UP_MS) {
-        this.pending = null;
-        this.record({ action: "reconcile", outcome: "cleared", detail: `No sign the ${op.kind} was applied after ${UNCONFIRMED_GIVE_UP_MS / 1000}s; actions re-enabled` });
-      }
+      // No evidence yet. Keep waiting: absence of evidence is not evidence of failure.
+      // derivePhase offers the owner a decision once enough time has passed.
       return;
     }
 
     const target = obs.deployments.find((d) => d.id === op.deploymentId);
-    const done = op.kind === "start" ? target !== undefined && !isInProgress(target.status) : target?.status === "REMOVED";
-    if (done && target) {
+    if (op.kind === "start") {
+      if (target && !isInProgress(target.status)) {
+        this.pending = null;
+        this.record({ action: "start", outcome: "observed", deploymentId: target.id, detail: `Railway reports ${target.status}` });
+      }
+    } else if (target?.status === "REMOVED") {
       this.pending = null;
-      this.record({ action: op.kind, outcome: "observed", deploymentId: target.id, detail: `Railway reports ${target.status}` });
-    } else if (age > PENDING_GIVE_UP_MS) {
+      this.record({ action: "stop", outcome: "observed", deploymentId: target.id, detail: "Railway reports REMOVED" });
+    } else if (!target) {
+      // Neither active nor among recent deployments: it is not running.
       this.pending = null;
-      this.record({ action: op.kind, outcome: "cleared", deploymentId: op.deploymentId, detail: "Stopped waiting after 15 minutes; showing Railway's state as-is" });
+      this.record({ action: "stop", outcome: "observed", deploymentId: op.deploymentId, detail: "Railway no longer lists the deployment" });
+    }
+  }
+
+  private checkLateWatch(obs: Observation): void {
+    const w = this.lateWatch;
+    if (!w) return;
+    if (w.kind === "start") {
+      const late = obs.deployments.find((d) => !w.knownIds.has(d.id));
+      if (late) {
+        this.lateWatch = null;
+        this.record({ action: "reconcile", outcome: "observed", deploymentId: late.id, detail: "A new deployment appeared after actions were allowed again. Railway did receive a start." });
+      }
+    } else {
+      const target = obs.deployments.find((d) => d.id === w.deploymentId);
+      if (target && (target.status === "REMOVING" || target.status === "REMOVED")) {
+        this.lateWatch = null;
+        this.record({ action: "reconcile", outcome: "observed", deploymentId: target.id, detail: "The deployment began removing after actions were allowed again. Railway did receive the stop." });
+      }
     }
   }
 
@@ -362,7 +454,7 @@ export class ContainerController {
 
   private async updateReachability(): Promise<void> {
     const obs = this.observation;
-    const running = obs && this.lastError === null && derivePhase(obs, this.pending?.op ?? null).phase === "running";
+    const running = obs && this.lastError === null && derivePhase(obs, this.pending?.op ?? null, this.now()).phase === "running";
     if (!running) {
       this.reachability = { value: { state: "not_applicable" }, atMs: this.now() };
       return;
@@ -387,7 +479,7 @@ export class ContainerController {
   private snapshot(): ControlState {
     const obs = this.observation;
     const pendingOp = this.pending?.op ?? null;
-    const view = obs ? derivePhase(obs, pendingOp) : null;
+    const view = obs ? derivePhase(obs, pendingOp, this.now()) : null;
     const limited = this.now() < this.rateLimitedUntilMs;
     const transitioning = !!pendingOp || (view !== null && ["starting", "stopping", "reconciling"].includes(view.phase));
     const focusId = view?.focus?.id ?? null;
@@ -405,8 +497,22 @@ export class ContainerController {
       reachability: this.reachability?.value ?? { state: "not_applicable" },
       timeline: focusId ? [...(this.timelines.get(focusId) ?? [])] : [],
       audit: [...this.audit].reverse(),
-      nextPollMs: limited ? Math.max(FAST_POLL_MS, this.rateLimitedUntilMs - this.now()) : transitioning ? FAST_POLL_MS : SLOW_POLL_MS,
+      nextPollMs: limited ? Math.max(FAST_POLL_MS, this.rateLimitedUntilMs - this.now()) : this.pollInterval(transitioning),
     };
+  }
+
+  /** Poll interval suggested to browsers, sized to the limit Railway reports for this token. */
+  private pollInterval(transitioning: boolean): number {
+    const { limit } = this.rateLimit;
+    const low = this.isRateLimitLow();
+    if (transitioning) return low ? 10_000 : FAST_POLL_MS;
+    const budgeted = limit ? Math.ceil(3_600_000 / (limit * AT_REST_BUDGET)) : SLOW_POLL_MS;
+    return Math.max(SLOW_POLL_MS, budgeted, low ? 120_000 : 0);
+  }
+
+  private isRateLimitLow(): boolean {
+    const { limit, remaining } = this.rateLimit;
+    return limit !== null && remaining !== null && remaining < limit * LOW_REMAINING;
   }
 
   private record(e: Omit<AuditEntry, "at">): void {

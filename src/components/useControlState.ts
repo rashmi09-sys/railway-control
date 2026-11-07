@@ -2,16 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ActionKind, ControlState, ErrorView } from "@/domain/types";
-
-type Command = { action: "start" } | { action: "stop"; deploymentId: string };
+import type { Command, ControlState, ErrorView } from "@/domain/types";
 
 export interface ControlClient {
   state: ControlState | null;
   /** Error from the most recent action the user took (not from polling). */
   actionError: ErrorView | null;
   /** The action whose request is on the wire, if any. */
-  sending: ActionKind | null;
+  sending: Command["action"] | null;
   /** This app's own server could not be reached (distinct from Railway errors). */
   offline: boolean;
   refreshing: boolean;
@@ -35,7 +33,7 @@ const OFFLINE_BACKOFF_MS = [5_000, 10_000, 20_000, 40_000, 60_000];
 export function useControlState(): ControlClient {
   const [state, setState] = useState<ControlState | null>(null);
   const [actionError, setActionError] = useState<ErrorView | null>(null);
-  const [sending, setSending] = useState<ActionKind | null>(null);
+  const [sending, setSending] = useState<Command["action"] | null>(null);
   const [offline, setOffline] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 

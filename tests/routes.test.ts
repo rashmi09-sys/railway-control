@@ -59,6 +59,7 @@ describe("mutation route is protected", () => {
     [{ action: "stop", deploymentId: "../../etc" }],
     [{ action: "stop", deploymentId: "not-a-uuid" }],
     [{ action: "start", serviceId: "33333333-3333-4333-8333-333333333333" }],
+    [{ action: "acknowledge", operationId: "not-a-uuid" }],
     [{ query: "mutation { serviceDelete(id: \"x\") }" }],
     [null],
   ])("400 for malformed or unsupported body %j", async (body) => {
@@ -132,5 +133,8 @@ describe("parseCommand", () => {
     const id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
     expect(parseCommand({ action: "stop", deploymentId: id })).toEqual({ action: "stop", deploymentId: id });
     expect(parseCommand([{ action: "start" }])).toBeNull();
+    expect(parseCommand({ action: "acknowledge", operationId: id })).toEqual({ action: "acknowledge", operationId: id });
+    expect(parseCommand({ action: "acknowledge" })).toBeNull();
+    expect(parseCommand({ action: "acknowledge", operationId: "x", extra: 1 })).toBeNull();
   });
 });

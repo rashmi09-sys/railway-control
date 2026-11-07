@@ -32,13 +32,21 @@ export interface Observation {
 
 /**
  * A write this server sent and has not yet seen resolved.
- * `unconfirmed` = the request may or may not have reached Railway
- * (timeout, network error, 5xx). We never retry those blindly.
+ *
+ * `accepted`    Railway answered and accepted it.
+ * `unconfirmed` We got no clear answer (timeout, dropped connection, 5xx,
+ *               unreadable body). It may or may not have reached Railway.
+ *               It is never retried, and never assumed to have failed: it
+ *               resolves only on evidence from Railway or an explicit
+ *               owner decision (see `acknowledge` in PhaseView).
+ *
+ * `id` identifies this operation so an owner decision applies to exactly
+ * the operation the owner was looking at.
  */
 export type PendingOperation =
-  | { kind: "start"; state: "accepted"; deploymentId: string; requestedAt: string }
-  | { kind: "start"; state: "unconfirmed"; requestedAt: string }
-  | { kind: "stop"; state: "accepted" | "unconfirmed"; deploymentId: string; requestedAt: string };
+  | { id: string; kind: "start"; state: "accepted"; deploymentId: string; requestedAt: string }
+  | { id: string; kind: "start"; state: "unconfirmed"; requestedAt: string }
+  | { id: string; kind: "stop"; state: "accepted" | "unconfirmed"; deploymentId: string; requestedAt: string };
 
 export type Phase =
   | "stopped"
@@ -51,6 +59,12 @@ export type Phase =
   | "reconciling";
 
 export type ActionKind = "start" | "stop";
+
+/** Everything the browser can ask the server to do. */
+export type Command =
+  | { action: "start" }
+  | { action: "stop"; deploymentId: string }
+  | { action: "acknowledge"; operationId: string };
 
 export interface ActionAvailability {
   enabled: boolean;
@@ -68,6 +82,12 @@ export interface PhaseView {
   start: ActionAvailability;
   stop: ActionAvailability & { targetId: string | null };
   notice: string | null;
+  /**
+   * Present only when a pending operation has gone without evidence long
+   * enough that the owner may decide to stop waiting. Never offered while
+   * Railway shows the operation progressing.
+   */
+  acknowledge: { operationId: string } | null;
 }
 
 export type Reachability =
@@ -93,7 +113,7 @@ export interface ErrorView {
   hint: string;
 }
 
-export type AuditOutcome = "attempted" | "accepted" | "rejected" | "unconfirmed" | "observed" | "cleared";
+export type AuditOutcome = "attempted" | "accepted" | "rejected" | "unconfirmed" | "observed" | "acknowledged";
 
 export interface AuditEntry {
   at: string;

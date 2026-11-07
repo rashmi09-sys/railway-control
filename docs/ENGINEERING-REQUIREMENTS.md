@@ -2,7 +2,7 @@
 
 *Independent take-home for Railway's Senior Full-Stack Engineer (Product) role. Not an official Railway product.*
 
-Status: **v0.2 — implemented and tested locally; live API verification pending** (see TESTING.md)
+Status: **v0.3 — implemented and tested locally against simulated Railway; live API verification pending** (see TESTING.md)
 Last updated: 2026-11-07
 
 ---
@@ -26,18 +26,24 @@ The hard part is not calling a mutation. It is that a Railway mutation returning
 
 ## 3. Deployment semantics (the key decision)
 
-Verified against the live schema vendored in `railwayapp/cli` (commit `5a07ac2`, 2026-11-06; 624 types) and the public docs. **Still to be confirmed by a live spike** — see §9.
+Checked on 2026-11-07 against three sources, each of which can be re-checked:
+
+- **Schema:** `railwayapp/cli` `src/gql/schema.json` (latest CLI commit `5a07ac2`, 2026-11-06; schema file last refreshed by Railway in `4a13c46`, 2026-09-28). Every field we use exists, none are deprecated, and `tests/schema.test.ts` enforces this.
+- **CLI source:** what Railway's own tools call.
+- **Public docs:** quoted below as currently published.
+
+None of this is the live API. **Live confirmation is pending** (DEPLOY.md §5 and §8).
 
 | Label in UI | GraphQL | Why this one |
 |---|---|---|
-| **Start** | `serviceInstanceDeployV2(environmentId, serviceId): String!` | Creates a new deployment of the service's current source (our pinned image). **Returns the new deployment ID**, so we can track *that* deployment precisely instead of guessing which one is "latest". Same mutation the CLI's `railway up`/redeploy paths use. |
-| **Stop** | `deploymentRemove(id): Boolean!` on the currently active deployment | Docs (Deployment Actions): Remove *"stops the running deployment, marks it REMOVED, and moves it to history."* It is what Railway's own `railway down` calls. Its end state (`REMOVING → REMOVED`) is observable and verifiable. |
+| **Start** | `serviceInstanceDeployV2(environmentId, serviceId): String!` | Creates a new deployment of the service's configured source (our pinned image). **Returns the new deployment ID**, so we track *that* deployment instead of guessing which one is newest. Railway's CLI sends this exact call in its `ServiceInstanceDeploy` operation (`railway functions new` and `push`). |
+| **Stop** | `deploymentRemove(id): Boolean!` on the confirmed active deployment | This is what Railway's own `railway down` calls (`src/commands/down.rs`). Deployment Actions docs: Remove *"will remove the deployment and stop any further project usage."* Deployments reference: removed deployments go *"`Removing` before they are finally `Removed`"*. That's an end state we can observe. |
 | *(setup only)* | Railway dashboard, once (see DEPLOY.md §1) | The target service is created by hand from a pinned image. The app never creates or deletes services, so its write surface is exactly two mutations. *(v0.1 planned a `serviceCreate` script; dropped as unnecessary surface.)* |
 | **Never used** | `serviceDelete` | Deletes the service *and all its deployments*. Out of scope by design. |
 
 **Alternatives considered and rejected:**
 
-- **`deploymentStop(id)`** — exists in the schema, but it is not documented on the public docs page I could read, and community reports say the deployment keeps showing `SUCCESS` with only `deploymentStopped: true` flipping. The observable end state is ambiguous, and bringing it back is not documented. A senior choice is the documented action with a verifiable end state. *(I will still observe it in the spike so I can speak to it in the interview.)*
+- **`deploymentStop(id)`.** *Correction to v0.1/v0.2:* the Manage Deployments docs page does document it ("Stop a running deployment"). It remains the rejected option for three reasons. First, no status in the schema represents "stopped", only the boolean `Deployment.deploymentStopped`. Second, community reports say the status stays `SUCCESS`, so the end state is less observable. Third, no Railway CLI command uses it, and how to resume a stopped deployment isn't documented. If the live spike shows a clear stopped state and a documented resume, it would be a reasonable alternative: it keeps the deployment, so a restart might be faster. The app still reads `deploymentStopped` and won't call such a deployment "Running".
 - **Scale to zero (`numReplicas: 0` via `serviceInstanceUpdate`)** — not documented as a supported stop mechanism; mutates service config, which the brief says to preserve. Rejected.
 - **`sleepApplication` (serverless)** — puts the app to sleep on inactivity; it is a *config* toggle, not an explicit stop, and wakes on traffic. Rejected.
 - **`deploymentRedeploy(id)` for Start** — would also work (redeploys a removed deployment if `canRedeploy`), but it returns a deployment tied to an old one and depends on history retention. V2 deploy is simpler and history-independent.
@@ -60,9 +66,9 @@ Verified against the live schema vendored in `railwayapp/cli` (commit `5a07ac2`,
 **Non-functional**
 - N1. Railway token is server-only. Never in client bundles, HTML, responses, or logs.
 - N2. Mutations require an authenticated owner session (HttpOnly, Secure, SameSite=Strict signed cookie) and pass an Origin check (CSRF).
-- N3. Server only performs two fixed write operations against IDs from env config. No client-supplied GraphQL, project IDs, service IDs or images.
-- N4. API budget: Hobby limit is **1,000 req/hour**. Polling is server-coalesced (one upstream call serves all tabs), adaptive (3s while transitioning, 20s at rest, paused when the tab is hidden), and stops on 429 until `Retry-After`.
-- N5. Writes are not blindly retried. On an ambiguous outcome (timeout, 5xx) the server marks the operation "unconfirmed" and reconciles by reading state before allowing another write.
+- N3. The server performs only two fixed Railway write operations, against IDs from env config. A third command, `acknowledge`, records an owner decision and sends nothing to Railway. No client-supplied GraphQL, project IDs, service IDs or images.
+- N4. API budget. Railway documents 100 requests/hour on Free and 1,000 on Hobby (10 requests/second), with HTTP 429 and `Retry-After` when exceeded. Polling is shared by all tabs on the server and adapts. It runs every 3s during a transition. At rest the interval is sized so at-rest polling uses at most 20% of the hourly limit Railway reports: 20s on Hobby, 3 minutes on Free. It slows further when under 10% of the window remains, pauses while the tab is hidden, and stops completely on 429 until `Retry-After`.
+- N5. Writes are never retried automatically. On an ambiguous outcome (timeout, 5xx, unreadable response) the operation is "unconfirmed" and blocks further actions. **It is never assumed to have failed because time passed.** It resolves only on evidence from Railway (a new deployment ID appears; the stopped deployment begins removing), or when the owner, told what is and isn't known, explicitly chooses to allow actions again. After that, the app keeps watching and records a late arrival.
 - N6. Accessibility: keyboard operable, visible focus, WCAG AA contrast, `prefers-reduced-motion` honored, works at 360px width.
 
 ## 5. Explicit non-goals
@@ -74,7 +80,8 @@ Multi-tenant use or Railway OAuth · choosing arbitrary images · multiple servi
 - A disposable Railway project + environment is designated by the owner; the app operates on exactly one service in it.
 - A **project token** (scoped to that one environment, `Project-Access-Token` header) can run `serviceInstance`, `deployments`, `serviceInstanceDeployV2` and `deploymentRemove`. *To verify in spike;* fallback is a workspace token. Project and environment names are fetched in a separate query whose failure is tolerated, in case a project token can't read them.
 - The app runs as a single Railway instance, so in-memory operation locks and the audit ring buffer are sufficient. Documented as a limitation.
-- Target image: `traefik/whoami:v1.12.0` (latest release tag, checked 2026-11-07). Its `/health` endpoint is used as Railway's healthcheck path, so `SUCCESS` means "healthcheck passed", not just "process started". The port is set with `WHOAMI_PORT_NUMBER`.
+- Target image: `traefik/whoami:v1.12.0` (latest release tag, checked 2026-11-07). Its `/health` endpoint is used as Railway's healthcheck path. Railway docs say a deployment is marked Active "when the healthcheck succeeds", so `SUCCESS` means the healthcheck passed, not just that the process started. whoami listens on `WHOAMI_PORT_NUMBER` (default 80) and Railway's healthcheck uses `PORT`, so both are set to 8080.
+- Railway's dashboard has a **Completed** status (the process exited with code 0), but the schema's `DeploymentStatus` has no `COMPLETED` value, so how the API reports it is unverified. whoami doesn't exit on its own, so the demo shouldn't hit this.
 
 ## 7. Data model
 

@@ -19,9 +19,11 @@ export class RailwayApiError extends Error {
   }
 }
 
+/** Railway's documented rate-limit headers, as received. `reset`'s format is not documented, so it is kept raw. */
 export interface RateLimitInfo {
   limit: number | null;
   remaining: number | null;
+  reset: string | null;
 }
 
 export interface ExecuteOptions {
@@ -56,6 +58,7 @@ export async function execute<T>(
   const rateLimit = {
     limit: num(res.headers.get("x-ratelimit-limit")),
     remaining: num(res.headers.get("x-ratelimit-remaining")),
+    reset: res.headers.get("x-ratelimit-reset"),
   };
 
   if (res.status === 429) {

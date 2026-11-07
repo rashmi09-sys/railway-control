@@ -26,7 +26,7 @@ One Next.js app, one process, no database. About 2,000 lines of TypeScript (excl
 
 ## The server/client boundary
 
-The browser can do exactly four things: read state, start, stop with a confirmed deployment ID, and sign in or out. It never sends GraphQL, project/service IDs, or images. Those come from server config. `import "server-only"` makes any accidental client import of server modules a build error. `npm run check:bundle` then greps the shipped JavaScript for the auth header name, the API host, the operation names and the token value.
+The browser can do exactly five things: read state, start, stop with a confirmed deployment ID, record an owner decision on an unconfirmed request (`acknowledge`, which sends nothing to Railway), and sign in or out. It never sends GraphQL, project/service IDs, or images. Those come from server config. `import "server-only"` makes any accidental client import of server modules a build error. `npm run check:bundle` then greps the shipped JavaScript for the auth header name, the API host, the operation names and the token value.
 
 ## GraphQL operations
 
@@ -56,9 +56,13 @@ What the user sees is a pure function, `derivePhase(observation, pending)`:
      │                                                      "Stop requested" → REMOVING
      └───────────────────────────────── REMOVED ◀───────────────────┘
 
-   Any write that gets no clear answer ──▶ reconciling (all actions blocked)
-        ├─ a read shows it landed  ──▶ track it as accepted
-        └─ 30s of reads show nothing ──▶ clear, actions re-enabled (never auto-retried)
+   Any write that gets no clear answer ──▶ reconciling (Start and Stop blocked, never retried)
+        ├─ a read shows evidence (new deployment ID / target REMOVING) ──▶ track it as accepted
+        ├─ no evidence yet ──▶ keep blocking; after 20s the wording changes to
+        │                      "not confirmed" and the owner is offered a decision
+        └─ owner chooses "Allow actions again" (only after a fresh read, only for
+           that operation) ──▶ actions return; the app keeps watching and logs a late arrival
+   Time passing never turns "not seen" into "failed".
 ```
 
 Rules that keep the UI honest:
@@ -67,15 +71,21 @@ Rules that keep the UI honest:
 2. **Pending resolves only on reads that started after the write returned.** Each write bumps an epoch. A read that began earlier can't see the write's effect, so it isn't allowed to conclude anything about it.
 3. **Before every write, read fresh and re-derive.** The browser's view might be stale. The server decides from Railway's current answer and returns 409 with the current state if the action no longer makes sense.
 4. **Stop carries the deployment ID the user confirmed.** If something else is running now, we refuse rather than stop the wrong thing.
+5. **No timeouts on conclusions.** `derivePhase` takes `now` only to decide *when to ask the owner*. It never uses it to decide what happened (`DECISION_AFTER_MS` in `domain/phase.ts`).
 
 ## API budget
 
-Hobby allows 1,000 requests/hour, so polling is shaped by that limit:
+Railway documents 100 requests/hour on Free and 1,000 on Hobby, plus 10 requests/second on Hobby, with HTTP 429 and `Retry-After` when exceeded. Polling is shaped by the limit Railway actually reports:
 
 - Reads are cached for 2.5s and coalesced: any number of tabs produce at most one upstream request per window.
-- The server suggests `nextPollMs`: 3s during a transition, 20s at rest, and *until `Retry-After`* when rate-limited.
+- The server suggests `nextPollMs`:
+  - 3s during a transition;
+  - at rest, `max(20s, 1h ÷ (20% × X-RateLimit-Limit))`, which is 20s on Hobby and 3 minutes on Free;
+  - 10s and 2 minutes respectively when under 10% of the window remains;
+  - *until `Retry-After`* after a 429.
 - The browser stops polling while the tab is hidden and resumes immediately when it's visible again.
-- At rest with one tab that's about 180 requests/hour. A full start→stop cycle adds about 30. With no tab open it makes zero, because nothing polls in the background.
+- On Hobby, one tab at rest is about 180 requests/hour, and a full start→stop cycle adds about 30. With no tab open it makes zero, because nothing polls in the background.
+- The first read after boot logs the raw rate-limit headers (`{"evt":"rate_limit_headers"}`). `X-RateLimit-Reset`'s format isn't documented, so it's logged, not parsed.
 
 ## Trade-offs
 
@@ -94,3 +104,5 @@ Hobby allows 1,000 requests/hour, so polling is shaped by that limit:
 - **The timeline only shows observed statuses.** A status that lasts less than a poll interval doesn't appear. This is deliberate and noted under the rail.
 - **Reachability means this server can reach the domain**, not that it's reachable from everywhere.
 - **No cancel for an in-progress build.** Stop is offered only for Active, Sleeping or Crashed deployments.
+- **A restart forgets an unconfirmed write.** The pending operation is in memory. After a restart, the app shows what Railway reports, which includes any deployment the lost request created, but it no longer knows a request was in doubt.
+- **Not verified against the live API yet.** The schema snapshot is Railway's own from 2026-09-28. `npm run check:live-read` checks the live read path before deploying, and DEPLOY.md §8 checks the writes.

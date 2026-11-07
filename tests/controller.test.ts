@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ActionRefused } from "@/server/controller";
+import type { Transport } from "@/server/railway/transport";
 import { harness, respond, timeoutError, TOKEN } from "./harness";
 
 function gate() {
@@ -109,20 +110,118 @@ describe("ambiguous writes are reconciled by reading, never retried", () => {
     expect((await h.read()).view?.phase).toBe("running");
   });
 
-  it("timeout where nothing was applied → blocks for 30s, then clears; never auto-retries", async () => {
+  it("timeout where nothing was applied: stays blocked indefinitely and never auto-retries", async () => {
     const h = harness();
     h.fault("ControlStart", async () => Promise.reject(timeoutError()));
     const s = await h.controller.start();
-    expect(s.view?.phase).toBe("reconciling");
-    expect(s.view?.start.enabled).toBe(false);
+    expect(s.view).toMatchObject({ phase: "reconciling", headline: "Confirming with Railway", start: { enabled: false } });
     expect((await refused(h.controller.start())).status).toBe(409);
 
-    h.advance(31_000);
-    const cleared = await h.read();
-    expect(cleared.pending).toBeNull();
-    expect(cleared.view?.phase).toBe("stopped");
-    expect(cleared.audit[0]).toMatchObject({ action: "reconcile", outcome: "cleared" });
+    // An hour of silence from Railway changes the wording, not the conclusion.
+    for (let i = 0; i < 12; i++) {
+      h.advance(5 * 60_000);
+      const later = await h.read();
+      expect(later.view).toMatchObject({ phase: "reconciling", start: { enabled: false } });
+      expect(later.pending).toMatchObject({ kind: "start", state: "unconfirmed" });
+    }
+    expect((await h.read()).view?.headline).toBe("Start not confirmed");
     expect(h.count("ControlStart")).toBe(1);
+  });
+
+  it("a deployment Railway lists long after the timeout is still adopted, not duplicated", async () => {
+    const h = harness();
+    let lost: { req: Parameters<Transport>[0] } | null = null;
+    h.fault("ControlStart", async (req) => {
+      lost = { req };
+      throw timeoutError();
+    });
+    await h.controller.start();
+    h.advance(45_000);
+    expect((await h.read()).view?.acknowledge).not.toBeNull(); // the owner may decide…
+
+    // …but before they do, Railway finally processes the start.
+    await h.mock.transport(lost!.req, new AbortController().signal);
+    const s = await h.read();
+    expect(s.pending).toMatchObject({ kind: "start", state: "accepted" });
+    expect(s.view).toMatchObject({ phase: "starting", acknowledge: null });
+    expect(s.audit[0]?.detail).toMatch(/new deployment appeared after the unclear start/);
+    expect(h.count("ControlStart")).toBe(1);
+  });
+
+  it("owner decision: refused before the grace period, applies only to the operation shown", async () => {
+    const h = harness();
+    h.fault("ControlStart", async () => Promise.reject(timeoutError()));
+    const s = await h.controller.start();
+    const opId = s.pending!.id;
+
+    h.advance(5_000);
+    expect((await refused(h.controller.acknowledge(opId))).view.message).toMatch(/progress/);
+    h.advance(20_000);
+    expect((await refused(h.controller.acknowledge("00000000-0000-4000-8000-00000000ffff"))).view.message).toMatch(/already been resolved/);
+
+    const after = await h.controller.acknowledge(opId);
+    expect(after.pending).toBeNull();
+    expect(after.view).toMatchObject({ phase: "stopped", start: { enabled: true } });
+    expect(after.audit[0]).toMatchObject({ action: "reconcile", outcome: "acknowledged" });
+    expect(h.count("ControlStart")).toBe(1); // deciding sends nothing to Railway
+  });
+
+  it("owner decision is refused if a fresh read finds the deployment after all", async () => {
+    const h = harness();
+    let lost: Parameters<Transport>[0] | null = null;
+    h.fault("ControlStart", async (req) => {
+      lost = req;
+      throw timeoutError();
+    });
+    const s = await h.controller.start();
+    h.advance(30_000);
+    await h.read();
+    await h.mock.transport(lost!, new AbortController().signal); // lands between the owner's look and click
+    const err = await refused(h.controller.acknowledge(s.pending!.id));
+    expect(err.status).toBe(409);
+    expect(err.view.message).toMatch(/already been resolved|progress/);
+    expect((await h.read()).pending).toMatchObject({ state: "accepted" });
+  });
+
+  it("after the owner stops waiting, a late arrival is recorded and blocks a second start", async () => {
+    const h = harness();
+    let lost: Parameters<Transport>[0] | null = null;
+    h.fault("ControlStart", async (req) => {
+      lost = req;
+      throw timeoutError();
+    });
+    const s = await h.controller.start();
+    h.advance(25_000);
+    await h.controller.acknowledge(s.pending!.id);
+
+    await h.mock.transport(lost!, new AbortController().signal); // Railway applies it now
+    h.advance(3_000);
+    const late = await h.read();
+    expect(late.view?.phase).toBe("starting"); // shown from Railway's data
+    expect(late.audit[0]).toMatchObject({ action: "reconcile", outcome: "observed" });
+    expect(late.audit[0]?.detail).toMatch(/Railway did receive a start/);
+    expect((await refused(h.controller.start())).status).toBe(409);
+    expect(h.count("ControlStart")).toBe(1);
+  });
+
+  it("unconfirmed stop stays blocked until the deployment is seen removing", async () => {
+    const h = harness();
+    await h.controller.start();
+    h.advance(6000);
+    const id = (await h.read()).view!.stop.targetId!;
+    let lost: Parameters<Transport>[0] | null = null;
+    h.fault("ControlStop", async (req) => {
+      lost = req;
+      throw timeoutError();
+    });
+    const s = await h.controller.stop(id);
+    expect(s.view).toMatchObject({ phase: "reconciling", stop: { enabled: false } });
+    h.advance(10 * 60_000);
+    expect((await h.read()).view?.phase).toBe("reconciling");
+    await h.mock.transport(lost!, new AbortController().signal);
+    const removing = await h.read();
+    expect(removing.view).toMatchObject({ phase: "stopping", headline: "Removing deployment" });
+    expect(h.count("ControlStop")).toBe(1);
   });
 
   it("a read that began before the write returned cannot resolve it", async () => {
@@ -158,7 +257,7 @@ describe("ambiguous writes are reconciled by reading, never retried", () => {
     // The stale read saw no new deployment, but must not conclude "nothing happened".
     const seenByStaleRead = await staleRead;
     expect(seenByStaleRead.pending).toMatchObject({ kind: "start", state: "unconfirmed" });
-    expect(seenByStaleRead.audit.some((a) => a.outcome === "cleared")).toBe(false);
+    expect(seenByStaleRead.view?.start.enabled).toBe(false);
 
     // The write's own fresh read then finds the deployment and starts tracking it.
     const s = await writing;
@@ -248,6 +347,28 @@ describe("reads", () => {
     const recovered = await h.controller.getState();
     expect(recovered.error).toBeNull();
     expect(recovered.stale).toBe(false);
+  });
+
+  it.each([
+    ["Hobby (1,000/h)", "1000", "900", 20_000, 3_000],
+    ["Free (100/h)", "100", "90", 180_000, 3_000],
+    ["almost exhausted", "1000", "40", 120_000, 10_000],
+    ["headers missing", null, null, 20_000, 3_000],
+  ])("polling adapts to the reported limit: %s", async (_n, limit, remaining, atRest, transitioning) => {
+    const withHeaders = () =>
+      h.fault("ControlState", async (req, signal, real) => {
+        const r = await real(req, signal);
+        if (limit) r.headers.set("x-ratelimit-limit", limit);
+        if (remaining) r.headers.set("x-ratelimit-remaining", remaining);
+        return r;
+      });
+    const h = harness();
+    withHeaders();
+    expect((await h.read()).nextPollMs).toBe(atRest);
+    withHeaders();
+    withHeaders();
+    expect((await h.controller.start()).nextPollMs).toBe(transitioning);
+    expect(h.logs.find((l) => l.evt === "rate_limit_headers")).toMatchObject({ limit: limit ? Number(limit) : null });
   });
 
   it("expired token: shows an unauthorized error with a fix, keeps last known state as stale", async () => {

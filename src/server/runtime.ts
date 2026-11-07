@@ -1,7 +1,7 @@
 import "server-only";
 import { ConfigError, loadRailwayConfig } from "./config";
 import { ContainerController, type Probe } from "./controller";
-import { MockRailway, type MockScenario } from "./railway/mock";
+import { MOCK_SCENARIOS, MockRailway, type MockScenario } from "./railway/mock";
 import { fetchTransport } from "./railway/transport";
 
 /**
@@ -20,7 +20,11 @@ function build(): Runtime {
   try {
     const cfg = loadRailwayConfig();
     if (cfg.mode === "mock") {
-      const mock = new MockRailway({ scenario: (process.env.MOCK_SCENARIO as MockScenario) ?? "happy", latencyMs: 120 });
+      const requested = process.env.MOCK_SCENARIO ?? "happy";
+      if (!(MOCK_SCENARIOS as readonly string[]).includes(requested)) {
+        throw new ConfigError(`MOCK_SCENARIO must be one of: ${MOCK_SCENARIOS.join(", ")}.`);
+      }
+      const mock = new MockRailway({ scenario: requested as MockScenario, latencyMs: 120 });
       const probe: Probe = async () => (mock.isServing() ? { reachable: true, httpStatus: 200 } : { reachable: false, httpStatus: null });
       console.warn("[railway-control] MOCK MODE: Railway is simulated. No real resources are touched.");
       return { controller: new ContainerController({ mode: "mock", target: cfg.target, transport: mock.transport, secrets: [], probe }) };

@@ -16,7 +16,7 @@ describe("GraphQL client", () => {
   it("returns data and rate-limit headers on success", async () => {
     const r = await run(async () => respond(200, { data: { ok: true } }, { "x-ratelimit-limit": "1000", "x-ratelimit-remaining": "998" }));
     expect(r.data).toEqual({ ok: true });
-    expect(r.rateLimit).toEqual({ limit: 1000, remaining: 998 });
+    expect(r.rateLimit).toEqual({ limit: 1000, remaining: 998, reset: null });
   });
 
   it("treats HTTP 200 with an errors array as a failure, even with partial data", async () => {

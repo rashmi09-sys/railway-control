@@ -18,7 +18,12 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   try {
-    const state = command.action === "start" ? await rt.controller.start() : await rt.controller.stop(command.deploymentId);
+    const state =
+      command.action === "start"
+        ? await rt.controller.start()
+        : command.action === "stop"
+          ? await rt.controller.stop(command.deploymentId)
+          : await rt.controller.acknowledge(command.operationId);
     return json(200, state);
   } catch (err) {
     if (err instanceof ActionRefused) {

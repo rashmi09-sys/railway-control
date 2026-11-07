@@ -9,14 +9,28 @@ import type {
 } from "./types";
 
 /**
+ * How long a pending operation must go *without evidence* before the owner
+ * is offered the choice to stop waiting. These only decide when to ask a
+ * human; none of them is ever treated as proof that a request failed.
+ */
+export const DECISION_AFTER_MS = {
+  /** No clear answer to the write, and nothing new visible in Railway. */
+  unconfirmed: 20_000,
+  /** Railway returned a deployment ID but doesn't list that deployment. */
+  acceptedStartNotListed: 60_000,
+  /** Railway accepted the stop but the deployment still hasn't begun removing. */
+  acceptedStopNotRemoving: 120_000,
+} as const;
+
+/**
  * The one place where "what Railway reported" becomes "what we tell the user".
  * Pure: same inputs, same output. Every branch is covered in tests/phase.test.ts.
  *
- * Rule of thumb: a pending operation can make us *more cautious* (show
- * "requested", block actions) but can never make us claim a state Railway
- * has not reported.
+ * Rule: a pending operation can make us *more cautious* (show "requested",
+ * block actions) but can never make us claim a state Railway has not
+ * reported, and the passage of time never turns "not seen" into "failed".
  */
-export function derivePhase(obs: Observation, pending: PendingOperation | null): PhaseView {
+export function derivePhase(obs: Observation, pending: PendingOperation | null, now: number): PhaseView {
   const deps = obs.deployments; // newest first
   const byId = (id: string) => deps.find((d) => d.id === id) ?? null;
   const newest = deps[0] ?? null;
@@ -24,14 +38,29 @@ export function derivePhase(obs: Observation, pending: PendingOperation | null):
   const sleeping = deps.find((d) => d.status === "SLEEPING") ?? null;
   const inFlight = deps.find((d) => isInProgress(d.status)) ?? null;
   const removing = deps.find((d) => d.status === "REMOVING") ?? null;
+  const waited = pending ? now - Date.parse(pending.requestedAt) : 0;
+  const offerDecisionAfter = (ms: number) => (pending && waited >= ms ? { operationId: pending.id } : null);
 
-  // 1. We sent a write and don't know if it landed. Say so; allow nothing.
+  // 1. We sent a write and don't know whether it landed. Block everything until
+  //    Railway shows evidence or the owner decides.
   if (pending?.state === "unconfirmed") {
+    const decision = offerDecisionAfter(DECISION_AFTER_MS.unconfirmed);
+    const isStart = pending.kind === "start";
     return view("reconciling", {
-      headline: "Confirming with Railway",
-      detail: `The ${pending.kind} request did not return a clear answer. Checking Railway's state before allowing another action.`,
-      focus: newest,
+      headline: decision ? `${isStart ? "Start" : "Stop"} not confirmed` : "Confirming with Railway",
+      detail: isStart
+        ? "The start request got no clear answer, so it may or may not have reached Railway. This app is checking Railway for a new deployment and won't send another start on its own."
+        : "The stop request got no clear answer, so it may or may not have reached Railway. This app is checking whether the deployment begins removing and won't resend the stop on its own.",
+      // For a start there is no known deployment yet; showing the newest *old*
+      // one (e.g. REMOVED) next to this headline would mislead.
+      focus: isStart ? null : byId(pending.deploymentId),
       busy: "Waiting to confirm the previous request",
+      acknowledge: decision,
+      notice: decision
+        ? isStart
+          ? "Railway hasn't listed a new deployment yet. That doesn't prove the start failed: Railway may still be processing it."
+          : "The deployment hasn't started removing yet. That doesn't prove the stop failed: Railway may still be processing it."
+        : null,
     });
   }
 
@@ -40,6 +69,7 @@ export function derivePhase(obs: Observation, pending: PendingOperation | null):
     const target = byId(pending.deploymentId);
     if (target && target.status !== "REMOVED") {
       const removingNow = target.status === "REMOVING";
+      const decision = removingNow ? null : offerDecisionAfter(DECISION_AFTER_MS.acceptedStopNotRemoving);
       return view("stopping", {
         headline: removingNow ? "Removing deployment" : "Stop requested",
         detail: removingNow
@@ -47,6 +77,8 @@ export function derivePhase(obs: Observation, pending: PendingOperation | null):
           : "Railway accepted the request. Waiting for the deployment to begin removing.",
         focus: target,
         busy: "A stop is in progress",
+        acknowledge: decision,
+        notice: decision ? `Railway accepted the stop, but the deployment still reports ${target.status}.` : null,
       });
     }
   }
@@ -55,19 +87,22 @@ export function derivePhase(obs: Observation, pending: PendingOperation | null):
   if (pending?.kind === "start") {
     const target = byId(pending.deploymentId);
     if (!target) {
+      const decision = offerDecisionAfter(DECISION_AFTER_MS.acceptedStartNotListed);
       return view("starting", {
         headline: "Start requested",
-        detail: "Railway accepted the request and returned a deployment ID. Waiting for it to appear.",
+        detail: "Railway accepted the request and returned a deployment ID. Waiting for Railway to list it.",
         focus: null,
         busy: "A start is in progress",
+        acknowledge: decision,
+        notice: decision ? "Railway accepted the start but hasn't listed the deployment yet." : null,
       });
     }
     if (isInProgress(target.status)) return starting(target, serving, "A start is in progress");
     // Otherwise it reached a resting state: fall through and describe that state.
   }
 
-  // 4–5. Transitions not started from this app (dashboard, CLI, another tab's
-  // request on another instance). Still shown honestly; actions blocked.
+  // 4–5. Transitions not started from this app (dashboard, CLI, git push).
+  //      Shown honestly; actions blocked.
   if (removing) {
     return view("stopping", {
       headline: "Removing deployment",
@@ -151,6 +186,7 @@ interface ViewInput {
   /** Deployment that Stop would remove. Only set in phases where Stop makes sense. */
   stopTarget?: string;
   notice?: string | null;
+  acknowledge?: { operationId: string } | null;
 }
 
 const PRIMARY: Record<Phase, "start" | "stop" | null> = {
@@ -181,5 +217,6 @@ function view(phase: Phase, input: ViewInput): PhaseView {
       ? { ...on, targetId: input.stopTarget ?? null }
       : { ...off(input.busy ?? "Nothing is running"), targetId: null },
     notice: input.notice ?? null,
+    acknowledge: input.acknowledge ?? null,
   };
 }

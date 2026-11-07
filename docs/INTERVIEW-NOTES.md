@@ -24,6 +24,11 @@
 
 ## Study these before the interview
 
+- [ ] The unconfirmed-write rule in one sentence: *"It resolves on evidence from Railway or an explicit owner decision, never on a timer."* Then walk `resolvePending`, `acknowledge` and `checkLateWatch` in `controller.ts`, and `DECISION_AFTER_MS` in `phase.ts`.
+- [ ] Why `acknowledge` re-reads Railway first and requires the operation ID.
+- [ ] How `pollInterval()` uses `X-RateLimit-Limit`.
+- [ ] The three corrections made during the final audit (30-second clear, the `railway up` claim, the `deploymentStop` docs) and how each was caught. Owning these is a strength.
+
 - [ ] Explain the write epoch in one sentence: *"A read that started before the write returned can't know about the write, so it isn't allowed to resolve it."*
 - [ ] Why `unconfirmed` start reconciliation compares deployment **IDs** (known before vs. after), not timestamps: no clock skew between us and Railway.
 - [ ] Why the stop request carries a deployment ID (the stale-confirmation case).
@@ -35,7 +40,13 @@
 
 ## Likely questions, honest answers
 
-**Why not `deploymentStop`?** It isn't on the public docs page I could read, and reports say the status stays `SUCCESS` with only a flag flipping. I wanted a stop whose result I can observe. I'd happily switch if it has a clear stopped state and a documented resume, because keeping the deployment would make restarts faster.
+**Why not `deploymentStop`?** It's documented ("Stop a running deployment"), and I first misread the docs as saying it wasn't. I still chose Remove for three reasons. First, Remove has an observable end state (`Removing` → `Removed`), while Stop only flips a `deploymentStopped` boolean. Second, `railway down` uses Remove. Third, resuming a stopped deployment isn't documented. If Stop turns out to have a clear state and resume path, it would make restarts faster, and it's a fair alternative.
+
+**What happens if a start times out?** It's never retried and never assumed to have failed. The app blocks actions and reads Railway for a deployment ID that wasn't there before. After 20 seconds with nothing, it says plainly that this doesn't prove failure, and offers *me* the decision, with a link to check the dashboard. Even then it re-reads first, applies only to that exact operation, and keeps watching afterwards. Time changes the wording, never the conclusion.
+
+**Why does the disabled button stay focusable?** It uses `aria-disabled` rather than `disabled`, so keyboard and screen-reader users can reach it and hear *why* it's unavailable through `aria-describedby`. Clicks and Enter are ignored. Visually it's hatched and outlined with a ⊘ mark, so it doesn't rely on opacity.
+
+**What if they're on the Free plan?** The at-rest poll interval is computed from the `X-RateLimit-Limit` header, which gives 3 minutes on Free (100/hour) and 20 seconds on Hobby.
 
 **Is it safe with two instances?** No, and `railway.json` pins one replica. The read-before-write check catches most conflicts, including ones started from the dashboard, but two simultaneous starts on two replicas could both pass. I'd use a Postgres advisory lock, not a distributed-lock library.
 
@@ -47,7 +58,7 @@
 
 **What did you leave out on purpose?** Logs, metrics, multiple services, image choice, OAuth, and cancelling a build. None of them makes start/stop more trustworthy.
 
-**What would you do differently with more time?** Run the live spike before writing the parsers, so the fixtures come from real responses. Add a contract test that replays recorded Railway responses.
+**What would you do differently with more time?** Run the live spike before writing the parsers, so the fixtures come from real responses. Add a contract test that replays recorded Railway responses. And audit my own timeouts earlier: the first version cleared unconfirmed starts after 30 seconds, which was exactly the assumption the design was meant to avoid.
 
 ## Extending it responsibly
 

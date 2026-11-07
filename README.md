@@ -6,7 +6,7 @@ Start and stop one container on Railway through its public GraphQL API, and see 
 
 ![Running state](docs/screenshots/04-running.png)
 
-<sub>Screenshots are of the real UI running in **mock mode** (simulated Railway; labelled in the banner). Live-mode screenshots will be added after the deployed app is verified.</sub>
+<sub>All screenshots are of the real UI in **mock mode**: Railway is simulated, as the banner says. They are not evidence of a live deployment. Live-mode screenshots will replace them once DEPLOY.md §8 has been run.</sub>
 
 ## What it does
 
@@ -18,8 +18,9 @@ The interface keeps three things apart: *Railway accepted the request*, *Railway
 
 | | |
 |---|---|
-| ![Starting](docs/screenshots/03-starting.png) | ![Confirm stop](docs/screenshots/05-confirm.png) |
-| ![Full cycle](docs/screenshots/07-stopped-after.png) | ![Failed](docs/screenshots/09-failed.png) |
+| ![Starting: Start unavailable](docs/screenshots/03-starting.png) | ![Confirm stop](docs/screenshots/05-confirm.png) |
+| ![Start not confirmed: owner decision](docs/screenshots/10b-decision.png) | ![Failed](docs/screenshots/09-failed.png) |
+| ![Mobile, dark](docs/screenshots/08-mobile-dark-starting.png) | ![Loading](docs/screenshots/11-loading.png) |
 
 ## Quick start (local, mock mode)
 
@@ -32,7 +33,7 @@ cp .env.example .env.local     # then set:
 npm run dev
 ```
 
-Mock mode simulates Railway in-process over the same GraphQL interface, so every layer except the HTTP call runs for real. Use `MOCK_SCENARIO=fail | crash | slow` to see failure paths. Mock mode refuses to start on Railway.
+Mock mode simulates Railway in-process over the same GraphQL interface, so every layer except the HTTP call runs for real. Use `MOCK_SCENARIO=fail | crash | slow | lost-start | late-start` to see failure and unclear-write paths. Mock mode refuses to start on Railway.
 
 For live mode and deployment, follow **[docs/DEPLOY.md](docs/DEPLOY.md)**.
 
@@ -59,7 +60,8 @@ src/
     railway/   transport.ts · client.ts · operations.ts · mock.ts
   app/         page.tsx · login/ · api/{state,container,session,health}
   components/  ControlPanel · Rail · StopDialog · StatusGlyph · useControlState
-tests/         87 unit/integration tests      e2e/  Playwright
+tests/         104 unit/integration tests     e2e/  6 Playwright tests
+scripts/       check-bundle-secrets.mjs · live-read-check.mjs (read-only live API check)
 schema/        Railway's GraphQL schema (validated against in tests)
 ```
 
@@ -78,7 +80,9 @@ schema/        Railway's GraphQL schema (validated against in tests)
 | Real states, not success-on-200 | `phase.test.ts` "a pending write can add caution but never invent state" |
 | Token never exposed | `check:bundle` + redaction tests (`client.test.ts`, `controller.test.ts`) |
 | Protected mutations + CSRF | `routes.test.ts` (401/403/400), e2e "is not usable without signing in" |
-| Ambiguous writes not retried | `controller.test.ts` "ambiguous writes are reconciled by reading" |
+| Ambiguous writes never retried, never assumed failed | `controller.test.ts` "ambiguous writes…" (7 tests) + e2e "an unconfirmed start…" |
+| Unavailable actions are unmistakable and accessible | e2e: `aria-disabled`, focusable, described, inert; hatched style in screenshots |
+| Matches Railway's current schema and docs | `schema.test.ts` (validity + no deprecated fields) and the dated source table in docs/TESTING.md |
 | Rate limits respected | `controller.test.ts` 429 test; polling budget in ARCHITECTURE.md |
 | Accessible and responsive | Native `<dialog>`, keyboard e2e, 360px no-overflow e2e, reduced-motion e2e, shape + color status glyphs |
 | Typecheck, lint, test and build pass | `npm run check`. Results in [docs/TESTING.md](docs/TESTING.md) |
@@ -90,7 +94,9 @@ schema/        Railway's GraphQL schema (validated against in tests)
 - **Statuses shorter than a poll interval (3s) don't appear on the timeline.** This is stated under the timeline.
 - **"Responding" means this server reached the URL**, not that it's reachable from every network.
 - **No cancel for an in-progress build.**
-- **Not yet verified against the live API:** whether a project token can run both mutations, and the real rate-limit headers. See docs/TESTING.md.
+- **Not yet verified against the live API.** Static checks against Railway's schema, CLI and docs pass. Whether a project token can run both mutations, the real rate-limit header values, and real timings are still pending (docs/TESTING.md → Live evidence).
+- **A restart forgets an unconfirmed write.** The UI then shows Railway's state, which includes anything the lost request created, but no longer flags the doubt.
+- **The dashboard's "Completed" status** (process exited 0) has no value in the API's `DeploymentStatus` enum, so how the API reports it is unverified. whoami doesn't exit on its own.
 
 ## Docs
 

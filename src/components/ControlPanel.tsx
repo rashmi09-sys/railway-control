@@ -1,11 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { buildRail } from "@/domain/rail";
 import { STATUS_LABEL } from "@/domain/status";
-import type { AuditEntry, ControlState, ErrorView, Reachability } from "@/domain/types";
-import { ago, clock, shortId } from "./format";
+import type { ControlState, ErrorView, Reachability } from "@/domain/types";
+import { Activity } from "./Activity";
+import { ago, clock, duration, shortId } from "./format";
 import { Rail } from "./Rail";
 import { StatusGlyph, TONE } from "./StatusGlyph";
 import { StopDialog } from "./StopDialog";
@@ -20,15 +21,11 @@ export function ControlPanel() {
   if (!state) return <Loading offline={offline} error={actionError} />;
 
   const { view, observation: obs } = state;
-  const serviceName = obs?.service.serviceName ?? "service";
+  const busy = sending !== null;
 
   return (
     <>
-      {state.mode === "mock" && (
-        <div className="mock-banner" role="note">
-          <strong>Mock mode.</strong> Railway is simulated in this process; nothing real is started or stopped.
-        </div>
-      )}
+      {state.mode === "mock" && <MockBanner />}
       <div className="shell">
         <Header state={state} />
 
@@ -54,50 +51,52 @@ export function ControlPanel() {
                 <p className="state__detail">{view.detail}</p>
                 {view.notice && <p className="state__notice">{view.notice}</p>}
 
+                {view.acknowledge && (
+                  <Decision
+                    live={state.mode === "live"}
+                    dashboardUrl={obs.service.dashboardUrl}
+                    sending={sending === "acknowledge"}
+                    disabled={busy}
+                    onAllow={() => view.acknowledge && client.act({ action: "acknowledge", operationId: view.acknowledge.operationId })}
+                  />
+                )}
+
                 <div className="state__actions">
                   {lever(state) === "stop" ? (
-                    <button
-                      type="button"
-                      className="btn btn--primary"
-                      disabled={!view.stop.enabled || sending !== null}
-                      aria-describedby="action-reason"
-                      onClick={() => view.stop.targetId && setConfirmStopId(view.stop.targetId)}
+                    <ActionButton
+                      variant="primary"
+                      enabled={view.stop.enabled && !busy}
+                      onActivate={() => view.stop.targetId && setConfirmStopId(view.stop.targetId)}
                     >
                       {sending === "stop" ? "Sending stop…" : "Stop container"}
-                    </button>
+                    </ActionButton>
                   ) : (
-                    <button
-                      type="button"
-                      className="btn btn--primary"
-                      disabled={!view.start.enabled || sending !== null}
-                      aria-describedby="action-reason"
-                      onClick={() => client.act({ action: "start" })}
-                    >
+                    <ActionButton variant="primary" enabled={view.start.enabled && !busy} onActivate={() => client.act({ action: "start" })}>
                       {sending === "start" ? "Sending start…" : view.phase === "failed" || view.phase === "crashed" ? "Start again" : "Start container"}
-                    </button>
+                    </ActionButton>
                   )}
-                  {view.phase === "crashed" && view.stop.enabled && (
-                    <button type="button" className="btn btn--quiet" disabled={sending !== null} onClick={() => view.stop.targetId && setConfirmStopId(view.stop.targetId)}>
+                  {view.phase === "crashed" && (
+                    <ActionButton variant="quiet" enabled={view.stop.enabled && !busy} onActivate={() => view.stop.targetId && setConfirmStopId(view.stop.targetId)}>
                       Remove crashed deployment
-                    </button>
+                    </ActionButton>
                   )}
                   <button type="button" className="btn btn--quiet" onClick={client.refresh} disabled={client.refreshing}>
                     {client.refreshing ? "Refreshing…" : "Refresh"}
                   </button>
                 </div>
                 <p id="action-reason" className="state__reason">
-                  {actionReason(state)}
+                  {actionReason(state, now)}
                 </p>
               </section>
 
-              <Rail stations={buildRail(state)} />
+              <Rail stations={buildRail(state)} deploymentId={view.focus?.id ?? null} now={now} />
 
               <Facts state={state} now={now} />
               <Activity entries={state.audit} />
 
               <StopDialog
                 open={confirmStopId !== null}
-                serviceName={serviceName}
+                serviceName={obs.service.serviceName}
                 deploymentId={confirmStopId ?? ""}
                 onCancel={() => setConfirmStopId(null)}
                 onConfirm={() => {
@@ -112,25 +111,83 @@ export function ControlPanel() {
           )}
         </main>
 
-        <footer className="footer">
-          Independent take-home for Railway&rsquo;s Senior Full-Stack Engineer role. Not an official Railway product.
-        </footer>
+        <Footer />
       </div>
     </>
   );
 }
 
-/** Which lever to show. During a transition it stays visible but disabled, so the layout doesn't jump. */
+/**
+ * Start/Stop. When unavailable it stays focusable (aria-disabled, not
+ * `disabled`) so keyboard and screen-reader users can reach it and hear
+ * why via aria-describedby; activation is ignored.
+ */
+function ActionButton({ variant, enabled, onActivate, children }: { variant: "primary" | "quiet"; enabled: boolean; onActivate: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      className={`btn btn--${variant}`}
+      aria-disabled={enabled ? undefined : true}
+      aria-describedby="action-reason"
+      onClick={() => {
+        if (enabled) onActivate();
+      }}
+    >
+      {!enabled && (
+        <svg className="btn__lock" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.75" />
+          <path d="M3.8 12.2l8.4-8.4" stroke="currentColor" strokeWidth="1.75" />
+        </svg>
+      )}
+      {children}
+    </button>
+  );
+}
+
+/** Offered only when a request has had no evidence for a while. Never automatic. */
+function Decision({ live, dashboardUrl, sending, disabled, onAllow }: { live: boolean; dashboardUrl: string; sending: boolean; disabled: boolean; onAllow: () => void }) {
+  return (
+    <div className="decision" role="group" aria-labelledby="decision-title" aria-describedby="decision-body">
+      <p id="decision-title" className="decision__title">
+        Keep waiting, or allow actions again?
+      </p>
+      <p id="decision-body" className="decision__body">
+        Check this service&rsquo;s deployments in Railway. If nothing new is there, you can allow actions again. This app keeps
+        watching either way, and anything that turns up later will appear here.
+      </p>
+      <div className="decision__actions">
+        {live ? (
+          <a className="btn btn--quiet" href={dashboardUrl} target="_blank" rel="noreferrer">
+            Check in Railway
+          </a>
+        ) : (
+          <span className="muted">Mock mode has no dashboard to check.</span>
+        )}
+        <button type="button" className="btn btn--quiet" onClick={onAllow} disabled={disabled}>
+          {sending ? "Allowing…" : "Allow actions again"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Which lever to show. During a transition it stays visible but unavailable, so the layout doesn't jump. */
 function lever(s: ControlState): "start" | "stop" {
   const v = s.view!;
   return v.primary ?? s.pending?.kind ?? (v.phase === "stopping" ? "stop" : "start");
 }
 
-function actionReason(s: ControlState): string {
+function actionReason(s: ControlState, now: number): string {
   const v = s.view;
   if (!v) return "";
-  if (s.rateLimitedUntil) return "Actions are paused until the rate limit resets.";
-  if (v.phase === "starting" || v.phase === "stopping" || v.phase === "reconciling") return `${v.start.reason ?? v.stop.reason}. Actions return when Railway reports a settled state.`;
+  if (s.rateLimitedUntil) return "Start and Stop are paused until the rate limit resets.";
+  if (v.phase === "starting" || v.phase === "stopping" || v.phase === "reconciling") {
+    const since = s.pending ? ` for ${duration(now - Date.parse(s.pending.requestedAt))}` : "";
+    const reason = v.start.reason ?? v.stop.reason ?? "A change is in progress";
+    return v.acknowledge
+      ? `${reason}${since}. Start and Stop stay unavailable until Railway confirms or you allow actions again.`
+      : `${reason}${since}. Start and Stop come back when Railway reports a settled state.`;
+  }
   if (v.primary === "start") {
     const image = s.observation?.service.image;
     return image ? `Deploys ${image} on Railway. Usage is billed while it runs.` : "Deploys the service's configured source on Railway.";
@@ -139,14 +196,32 @@ function actionReason(s: ControlState): string {
   return "";
 }
 
+function MockBanner() {
+  return (
+    <div className="mock-banner" role="note">
+      <strong>Mock mode.</strong> Railway is simulated in this process; nothing real is started or stopped.
+    </div>
+  );
+}
+
+function Footer() {
+  return <footer className="footer">Independent take-home for Railway&rsquo;s Senior Full-Stack Engineer role. Not an official Railway product.</footer>;
+}
+
+function Brand() {
+  return (
+    <div className="brand">
+      <span className="brand__mark" aria-hidden="true" />
+      <span className="brand__name">Railway Control</span>
+    </div>
+  );
+}
+
 function Header({ state }: { state: ControlState }) {
   const svc = state.observation?.service;
   return (
     <header className="header">
-      <div className="brand">
-        <span className="brand__mark" aria-hidden="true" />
-        <span className="brand__name">Railway Control</span>
-      </div>
+      <Brand />
       {svc && (
         <nav className="context" aria-label="Connected Railway service">
           <span className="context__path">
@@ -161,7 +236,7 @@ function Header({ state }: { state: ControlState }) {
               Open in Railway
             </a>
           ) : (
-            <span className="context__muted">Dashboard link disabled in mock mode</span>
+            <span className="context__muted">No dashboard link in mock mode</span>
           )}
         </nav>
       )}
@@ -203,14 +278,16 @@ function Facts({ state, now }: { state: ControlState; now: number }) {
         <dd>
           {focus ? (
             <>
-              <code title={focus.id}>{shortId(focus.id)}</code>{" "}
-              <span className="muted">
+              <code title={focus.id}>{shortId(focus.id)}</code>
+              <span className="fact__sub">
                 {STATUS_LABEL[focus.status]}
                 {focus.statusUpdatedAt ? ` since ${clock(focus.statusUpdatedAt)}` : ""}
               </span>
             </>
           ) : (
-            <span className="muted">None yet</span>
+            <span className="muted">
+              {state.pending?.kind === "start" ? "Not listed by Railway yet" : "None yet"}
+            </span>
           )}
         </dd>
       </div>
@@ -234,51 +311,19 @@ function Facts({ state, now }: { state: ControlState; now: number }) {
 function ReachabilityText({ r, domain }: { r: Reachability; domain: string | null }) {
   if (r.state === "no_domain" || !domain) return <span className="muted">No public domain on this service</span>;
   return (
-    <span className="reach">
-      <span className="reach__domain">{domain}</span>
+    <>
+      <span className="fact__value">{domain}</span>
       {r.state === "not_applicable" ? (
-        <span className="muted">Checked once it&rsquo;s running</span>
+        <span className="fact__sub">Checked once it&rsquo;s running</span>
       ) : (
         <span className={r.state === "reachable" ? "tag tag--go" : "tag tag--halt"}>
           {r.state === "reachable" ? "Responding" : "Not responding"}
           {r.httpStatus ? ` (HTTP ${r.httpStatus})` : ""}
         </span>
       )}
-    </span>
+    </>
   );
 }
-
-function Activity({ entries }: { entries: AuditEntry[] }) {
-  if (entries.length === 0) return null;
-  return (
-    <details className="activity">
-      <summary>Activity in this session ({entries.length})</summary>
-      <ol className="activity__list">
-        {entries.map((e, i) => (
-          <li key={`${e.at}-${i}`} className={`activity__item activity__item--${e.outcome}`}>
-            <time dateTime={e.at}>{clock(e.at)}</time>
-            <span className="activity__what">
-              {OUTCOME_LABEL[e.outcome]} {e.action === "reconcile" ? "" : e.action}
-            </span>
-            <span className="activity__detail">
-              {e.detail}
-              {e.deploymentId && <code> {shortId(e.deploymentId)}</code>}
-            </span>
-          </li>
-        ))}
-      </ol>
-    </details>
-  );
-}
-
-const OUTCOME_LABEL: Record<AuditEntry["outcome"], string> = {
-  attempted: "Sent",
-  accepted: "Accepted",
-  rejected: "Rejected",
-  unconfirmed: "Unconfirmed",
-  observed: "Observed",
-  cleared: "Cleared",
-};
 
 function Notice({ tone, title, hint, onDismiss, role = "status" }: { tone: "halt" | "wait"; title: string; hint: string; onDismiss?: () => void; role?: "status" | "alert" }) {
   return (
@@ -300,9 +345,8 @@ function EmptyState({ error, onRetry }: { error: ErrorView | null; onRetry: () =
   return (
     <section className="empty">
       <h1 className="state__headline">Can&rsquo;t read the service yet</h1>
-      <p className="state__detail">
-        {error ? `${error.message} ${error.hint}` : "No data from Railway yet."}
-      </p>
+      <p className="state__detail">{error ? error.message : "No data from Railway yet."}</p>
+      {error?.hint && <p className="state__detail">{error.hint}</p>}
       <button type="button" className="btn btn--primary" onClick={onRetry}>
         Try again
       </button>
@@ -310,15 +354,36 @@ function EmptyState({ error, onRetry }: { error: ErrorView | null; onRetry: () =
   );
 }
 
+/** Same shapes as the loaded page, so nothing jumps when data arrives. */
 function Loading({ offline, error }: { offline: boolean; error: ErrorView | null }) {
   return (
     <div className="shell">
-      <main className="panel" aria-busy="true">
-        <div className="skeleton skeleton--line" />
-        <div className="skeleton skeleton--block" />
-        <p className="muted" role="status">
-          {offline ? "Can't reach this app's server. Retrying…" : error ? error.message : "Reading the service from Railway…"}
-        </p>
+      <header className="header">
+        <Brand />
+      </header>
+      <main className="panel" id="main" aria-busy="true">
+        <div className="state state--idle">
+          <div className="state__line">
+            <span className="sk sk--glyph" />
+            <span className="sk sk--headline" />
+          </div>
+          <span className="sk sk--text" />
+          <div className="state__actions">
+            <span className="sk sk--button" />
+            <span className="sk sk--button sk--narrow" />
+          </div>
+          <p className="state__reason" role="status">
+            {offline ? "Can't reach this app's server. Retrying…" : error ? error.message : "Reading the service from Railway…"}
+          </p>
+        </div>
+        <div className="facts" aria-hidden="true">
+          {[0, 1, 2, 3].map((i) => (
+            <div className="fact" key={i}>
+              <span className="sk sk--label" />
+              <span className="sk sk--value" />
+            </div>
+          ))}
+        </div>
       </main>
     </div>
   );

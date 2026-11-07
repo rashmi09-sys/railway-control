@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { derivePhase } from "@/domain/phase";
+import { DECISION_AFTER_MS, derivePhase } from "@/domain/phase";
 import { buildRail } from "@/domain/rail";
 import type { DeploymentStatus } from "@/domain/status";
 import type { ControlState, DeploymentSnapshot, Observation, PendingOperation } from "@/domain/types";
@@ -22,10 +22,13 @@ const obs = (...deployments: DeploymentSnapshot[]): Observation => ({
   deployments,
 });
 const at = "2026-11-07T10:00:00Z";
+const NOW = Date.parse(at);
+const derive = (o: Observation, p: PendingOperation | null, now = NOW) => derivePhase(o, p, now);
+const OP = "op-1";
 
 describe("derivePhase: what we tell the user", () => {
   it("no deployments → stopped, Start offered", () => {
-    const v = derivePhase(obs(), null);
+    const v = derive(obs(), null);
     expect(v).toMatchObject({ phase: "stopped", primary: "start", start: { enabled: true }, stop: { enabled: false } });
   });
 
@@ -37,79 +40,119 @@ describe("derivePhase: what we tell the user", () => {
     ["BUILDING", "Building"],
     ["DEPLOYING", "Deploying"],
   ])("%s → starting, headline %s, no actions", (status, headline) => {
-    const v = derivePhase(obs(dep(status)), null);
+    const v = derive(obs(dep(status)), null);
     expect(v).toMatchObject({ phase: "starting", headline, primary: null, start: { enabled: false }, stop: { enabled: false } });
   });
 
   it("SUCCESS → running, Stop targets that exact deployment", () => {
     const d = dep("SUCCESS");
-    const v = derivePhase(obs(d), null);
+    const v = derive(obs(d), null);
     expect(v).toMatchObject({ phase: "running", primary: "stop", stop: { enabled: true, targetId: d.id }, start: { enabled: false } });
   });
 
   it("SUCCESS but deploymentStopped (done outside this app) → not running", () => {
-    const v = derivePhase(obs(dep("SUCCESS", 0, { stopped: true })), null);
+    const v = derive(obs(dep("SUCCESS", 0, { stopped: true })), null);
     expect(v.phase).toBe("stopped");
     expect(v.notice).toMatch(/stopped outside this app/);
   });
 
   it("FAILED newest with nothing serving → failed, Start again offered", () => {
-    expect(derivePhase(obs(dep("FAILED"), dep("REMOVED", 60)), null)).toMatchObject({ phase: "failed", primary: "start", start: { enabled: true } });
+    expect(derive(obs(dep("FAILED"), dep("REMOVED", 60)), null)).toMatchObject({ phase: "failed", primary: "start", start: { enabled: true } });
   });
 
   it("CRASHED → crashed; Start and Remove both available", () => {
     const d = dep("CRASHED");
-    expect(derivePhase(obs(d), null)).toMatchObject({ phase: "crashed", start: { enabled: true }, stop: { enabled: true, targetId: d.id } });
+    expect(derive(obs(d), null)).toMatchObject({ phase: "crashed", start: { enabled: true }, stop: { enabled: true, targetId: d.id } });
   });
 
   it("a newer failed deploy doesn't hide that the older one still serves", () => {
     const old = dep("SUCCESS", 10);
-    const v = derivePhase(obs(dep("FAILED"), old), null);
+    const v = derive(obs(dep("FAILED"), old), null);
     expect(v.phase).toBe("running");
     expect(v.focus?.id).toBe(old.id);
     expect(v.notice).toMatch(/newest deployment failed/);
   });
 
   it("REMOVING → stopping, even if not started by this app", () => {
-    expect(derivePhase(obs(dep("REMOVING")), null).phase).toBe("stopping");
+    expect(derive(obs(dep("REMOVING")), null).phase).toBe("stopping");
   });
 
   it("REMOVED / SKIPPED → stopped", () => {
-    expect(derivePhase(obs(dep("REMOVED")), null).phase).toBe("stopped");
-    expect(derivePhase(obs(dep("SKIPPED")), null).phase).toBe("stopped");
+    expect(derive(obs(dep("REMOVED")), null).phase).toBe("stopped");
+    expect(derive(obs(dep("SKIPPED")), null).phase).toBe("stopped");
   });
 
   it("SLEEPING → sleeping with Stop available", () => {
-    expect(derivePhase(obs(dep("SLEEPING")), null)).toMatchObject({ phase: "sleeping", primary: "stop", stop: { enabled: true } });
+    expect(derive(obs(dep("SLEEPING")), null)).toMatchObject({ phase: "sleeping", primary: "stop", stop: { enabled: true } });
   });
 });
 
 describe("derivePhase: a pending write can add caution but never invent state", () => {
   it("start accepted, deployment not listed yet → 'Start requested', not 'Running'", () => {
-    const p: PendingOperation = { kind: "start", state: "accepted", deploymentId: "new", requestedAt: at };
-    expect(derivePhase(obs(dep("REMOVED", 60)), p)).toMatchObject({ phase: "starting", headline: "Start requested", start: { enabled: false } });
+    const p: PendingOperation = { id: OP, kind: "start", state: "accepted", deploymentId: "new", requestedAt: at };
+    expect(derive(obs(dep("REMOVED", 60)), p)).toMatchObject({ phase: "starting", headline: "Start requested", start: { enabled: false } });
   });
 
   it("start accepted, Railway reports SUCCESS → running (Railway decided, not the mutation)", () => {
     const d = dep("SUCCESS");
-    const p: PendingOperation = { kind: "start", state: "accepted", deploymentId: d.id, requestedAt: at };
-    expect(derivePhase(obs(d), p).phase).toBe("running");
+    const p: PendingOperation = { id: OP, kind: "start", state: "accepted", deploymentId: d.id, requestedAt: at };
+    expect(derive(obs(d), p).phase).toBe("running");
   });
 
   it("start accepted, Railway reports FAILED → failed", () => {
     const d = dep("FAILED");
-    expect(derivePhase(obs(d), { kind: "start", state: "accepted", deploymentId: d.id, requestedAt: at }).phase).toBe("failed");
+    expect(derive(obs(d), { id: OP, kind: "start", state: "accepted", deploymentId: d.id, requestedAt: at }).phase).toBe("failed");
   });
 
   it("stop accepted but deployment still SUCCESS → 'Stop requested', actions blocked", () => {
     const d = dep("SUCCESS");
-    const v = derivePhase(obs(d), { kind: "stop", state: "accepted", deploymentId: d.id, requestedAt: at });
+    const v = derive(obs(d), { id: OP, kind: "stop", state: "accepted", deploymentId: d.id, requestedAt: at });
     expect(v).toMatchObject({ phase: "stopping", headline: "Stop requested", start: { enabled: false }, stop: { enabled: false } });
   });
 
-  it("unconfirmed write → reconciling, everything blocked", () => {
-    const v = derivePhase(obs(dep("SUCCESS")), { kind: "start", state: "unconfirmed", requestedAt: at });
-    expect(v).toMatchObject({ phase: "reconciling", start: { enabled: false }, stop: { enabled: false } });
+  it("unconfirmed write → reconciling, everything blocked, no decision offered yet", () => {
+    const v = derive(obs(dep("SUCCESS")), { id: OP, kind: "start", state: "unconfirmed", requestedAt: at });
+    expect(v).toMatchObject({ phase: "reconciling", headline: "Confirming with Railway", acknowledge: null, start: { enabled: false }, stop: { enabled: false } });
+  });
+});
+
+describe("derivePhase: time only changes what we say, never what we assume", () => {
+  const unconfirmedStart: PendingOperation = { id: OP, kind: "start", state: "unconfirmed", requestedAt: at };
+  const long = NOW + 24 * 60 * 60_000;
+
+  it("an unconfirmed start stays blocked no matter how long it waits", () => {
+    const v = derive(obs(dep("REMOVED", 60)), unconfirmedStart, long);
+    expect(v).toMatchObject({ phase: "reconciling", headline: "Start not confirmed", start: { enabled: false }, stop: { enabled: false } });
+    expect(v.notice).toMatch(/doesn't prove the start failed/);
+  });
+
+  it("offers the owner a decision only after the grace period", () => {
+    const before = derive(obs(), unconfirmedStart, NOW + DECISION_AFTER_MS.unconfirmed - 1);
+    const after = derive(obs(), unconfirmedStart, NOW + DECISION_AFTER_MS.unconfirmed);
+    expect(before.acknowledge).toBeNull();
+    expect(after.acknowledge).toEqual({ operationId: OP });
+  });
+
+  it("accepted start not yet listed: decision offered after 60s, actions still blocked", () => {
+    const p: PendingOperation = { id: OP, kind: "start", state: "accepted", deploymentId: "missing", requestedAt: at };
+    expect(derive(obs(), p, NOW + 59_000).acknowledge).toBeNull();
+    const v = derive(obs(), p, NOW + 60_000);
+    expect(v).toMatchObject({ phase: "starting", acknowledge: { operationId: OP }, start: { enabled: false } });
+  });
+
+  it("accepted start that Railway shows progressing never offers a decision", () => {
+    const d = dep("BUILDING");
+    const v = derive(obs(d), { id: OP, kind: "start", state: "accepted", deploymentId: d.id, requestedAt: at }, long);
+    expect(v.acknowledge).toBeNull();
+  });
+
+  it("accepted stop: no decision while REMOVING; offered if still SUCCESS after 2 min", () => {
+    const removing = dep("REMOVING");
+    expect(derive(obs(removing), { id: OP, kind: "stop", state: "accepted", deploymentId: removing.id, requestedAt: at }, long).acknowledge).toBeNull();
+    const stuck = dep("SUCCESS");
+    const p: PendingOperation = { id: OP, kind: "stop", state: "accepted", deploymentId: stuck.id, requestedAt: at };
+    expect(derive(obs(stuck), p, NOW + 119_000).acknowledge).toBeNull();
+    expect(derive(obs(stuck), p, NOW + 120_000)).toMatchObject({ phase: "stopping", acknowledge: { operationId: OP }, stop: { enabled: false } });
   });
 });
 
@@ -124,7 +167,7 @@ describe("buildRail: only observed events, plus one labelled expectation", () =>
     const o = obs(d);
     const rail = buildRail(base({
       observation: o,
-      view: derivePhase(o, null),
+      view: derive(o, null),
       audit: [{ at: "2026-11-07T10:00:01Z", action: "start", outcome: "accepted", deploymentId: d.id, detail: "" }],
       timeline: [
         { deploymentId: d.id, status: "INITIALIZING", firstSeenAt: "2026-11-07T10:00:02Z", railwayAt: null },
@@ -144,7 +187,7 @@ describe("buildRail: only observed events, plus one labelled expectation", () =>
     const d = dep("SUCCESS");
     const o = obs(d);
     const rail = buildRail(base({
-      observation: o, view: derivePhase(o, null),
+      observation: o, view: derive(o, null),
       timeline: [
         { deploymentId: d.id, status: "INITIALIZING", firstSeenAt: "2026-11-07T10:00:02Z", railwayAt: null },
         { deploymentId: d.id, status: "SUCCESS", firstSeenAt: "2026-11-07T10:00:09Z", railwayAt: null },

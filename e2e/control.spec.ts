@@ -45,7 +45,18 @@ test.describe.serial("Railway Control in mock mode", () => {
     // Double-click: one request.
     await page.getByRole("button", { name: "Start container" }).dblclick();
     await expect(headline(page)).toHaveText(/Requested|Initializing|Deploying/);
-    await expect(page.getByRole("button", { name: /Start container|Sending start/ })).toBeDisabled();
+    const start = page.getByRole("button", { name: /Start container|Sending start/ });
+    await expect(start).toBeDisabled();
+    expect(writes).toHaveLength(1);
+
+    // Unavailable, but still reachable by keyboard and explained to assistive tech.
+    const lever = page.getByRole("button", { name: "Start container" });
+    await expect(lever).toHaveAttribute("aria-disabled", "true");
+    await expect(lever).toHaveAccessibleDescription(/start is in progress.*Railway reports a settled state/i);
+    await lever.focus();
+    await expect(lever).toBeFocused();
+    await page.keyboard.press("Enter");
+    await lever.click({ force: true });
     expect(writes).toHaveLength(1);
 
     // Reload mid-start: still starting, still disabled.
@@ -107,5 +118,30 @@ test.describe.serial("Railway Control in mock mode", () => {
     await page.getByRole("dialog").getByRole("button", { name: "Stop container" }).click();
     await expect(headline(page)).toHaveText("Stopped", { timeout: 15_000 });
     await ctx.close();
+  });
+});
+
+test.describe("an unconfirmed start (simulated timeout that never reaches Railway)", () => {
+  test("stays blocked, then asks the owner instead of assuming failure", async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.goto("http://localhost:3201/login");
+    await page.getByLabel("Passphrase").fill(PASS);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(headline(page)).toHaveText("Stopped");
+
+    await page.getByRole("button", { name: "Start container" }).click();
+    await expect(headline(page)).toHaveText("Confirming with Railway");
+    await expect(page.getByRole("button", { name: "Start container" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Allow actions again" })).toHaveCount(0);
+    await expect(page.locator(".state__raw")).toHaveCount(0); // no old deployment shown as if it were this one
+
+    await expect(headline(page)).toHaveText("Start not confirmed", { timeout: 30_000 });
+    await expect(page.getByText(/doesn't prove the start failed/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Start container" })).toBeDisabled(); // time alone changes nothing
+
+    await page.getByRole("button", { name: "Allow actions again" }).click();
+    await expect(headline(page)).toHaveText("Stopped");
+    await expect(page.getByRole("button", { name: "Start container" })).toBeEnabled();
+    await expect(page.locator(".log__row").first()).toContainText("Owner decision");
   });
 });

@@ -1,67 +1,107 @@
 # Testing
 
+## Three kinds of evidence
+
+| Kind | What it proves | Status |
+|---|---|---|
+| **Local, simulated Railway** | The app's logic, UI and failure handling behave correctly against a mock that speaks the same GraphQL over the same transport | ✅ Recorded below |
+| **Static verification against Railway's sources** | Every query and mutation is valid against Railway's own schema, the status enum matches, and token and rate-limit handling match the published docs | ✅ Recorded below, with dates |
+| **Live Railway API and deployed app** | It actually works on Railway with a real token | ⏳ **Not yet run.** Nothing in this repo claims otherwise. Fill in *Live evidence* using DEPLOY.md §5 and §8. |
+
 ## How to run
 
 ```bash
-npm run check          # typecheck → lint → unit/integration → build → client-bundle leak scan
-npm run build && npm run e2e   # Playwright against `next start` in mock mode
-# Using an installed Chrome instead of `npx playwright install chromium`:
-CHROME_PATH=/path/to/chrome npm run e2e
+npm run check                   # typecheck → lint → unit/integration → build → client-bundle leak scan
+npm run build && npm run e2e    # Playwright against `next start` (two mock servers: happy + lost-start)
+CHROME_PATH=/path/to/chrome npm run e2e   # use an installed Chrome
+npm run check:live-read         # READ-ONLY check against the real API (needs env vars; see DEPLOY.md §5)
 ```
 
-Tests are deterministic. Controller tests drive the simulated Railway with a manual clock and per-operation fault injection (`tests/harness.ts`), so there are no sleeps and no timing races.
-
-## The boundary under test
-
-Tests replace `Transport`, the one function that does `fetch`. Everything above it (the GraphQL client, parsers, coordinator, phase derivation and routes) runs unmodified. The GraphQL documents themselves are validated against Railway's real schema (`schema/railway.introspection.json`, vendored from `railwayapp/cli` at commit `5a07ac2`, 2026-11-06).
+Unit and integration tests drive the simulated Railway with a manual clock and per-operation fault injection (`tests/harness.ts`), so there are no sleeps and no timing races.
 
 ## Risk → test map
 
 | # | Risk | Where | Test |
 |---|---|---|---|
-| 1 | Successful GraphQL response | `client.test.ts` | returns data and rate-limit headers |
-| 2 | HTTP 200 **with** `errors` | `client.test.ts` | treats 200 + errors as failure, even with partial data |
-| 3 | Unauthorized / expired token | `client.test.ts`, `controller.test.ts` | 401 and Railway's 200 + "Not Authorized" both → `unauthorized`; UI keeps last state, marked stale, with a fix hint |
-| 4 | Missing / malformed IDs | `routes.test.ts`, `config.test.ts` | 400 for bad bodies, non-UUID deployment IDs and extra fields; config rejects non-UUID target IDs |
-| 5 | Start accepted, activation delayed | `controller.test.ts` | *Running* appears only once Railway reports SUCCESS; timeline INITIALIZING → DEPLOYING → SUCCESS |
-| 6 | Stop accepted, not yet removed | `controller.test.ts` | "Stop requested" / "Removing" until REMOVED is observed |
-| 7 | Duplicate clicks / competing requests | `controller.test.ts`, e2e | 3 concurrent starts → 1 mutation; a browser double-click → 1 POST |
-| 8 | Stale status after a newer action | `controller.test.ts`, `config.test.ts` | a read that began before the write returned cannot resolve it; the client drops older `version`s |
-| 9 | Rate limits and Retry-After | `client.test.ts`, `controller.test.ts` | seconds and HTTP-date forms; no upstream calls until reset; writes refused with 429; recovers after |
-| 10 | Timeout / ambiguous write | `controller.test.ts` | applied-but-timed-out → found by reading and tracked; not applied → blocks for 30s then clears; **exactly one** mutation in both |
+| 1 | Successful GraphQL response | `client.test.ts` | Data, plus all three documented rate-limit headers |
+| 2 | HTTP 200 **with** `errors` | `client.test.ts` | Treated as failure, even with partial data |
+| 3 | Unauthorized / expired token | `client.test.ts`, `controller.test.ts` | 401 and 200 + "Not Authorized" both become `unauthorized`; last state kept, marked stale, with a fix hint |
+| 4 | Missing / malformed IDs | `routes.test.ts`, `config.test.ts` | 400 for bad bodies, non-UUID IDs and extra fields; config rejects non-UUID targets and unknown mock scenarios |
+| 5 | Start accepted, activation delayed | `controller.test.ts` | *Running* only on SUCCESS; timeline INITIALIZING → DEPLOYING → SUCCESS |
+| 6 | Stop accepted, not yet removed | `controller.test.ts`, `phase.test.ts` | *Stop requested* / *Removing* until REMOVED; owner decision only if still SUCCESS after 2 min |
+| 7 | Duplicate clicks / competing requests | `controller.test.ts`, e2e | 3 concurrent starts → 1 mutation; a browser double-click → 1 POST; Enter and click on the unavailable button → 0 POSTs |
+| 8 | Stale status after a newer action | `controller.test.ts`, `config.test.ts` | A read that began before the write can't resolve it; the client drops older `version`s |
+| 9 | Rate limits | `client.test.ts`, `controller.test.ts` | Retry-After (seconds and date forms); no calls until reset; writes refused with 429; **polling sized from `X-RateLimit-Limit`** (Hobby 20s, Free 180s, low-remaining 120s / 10s) |
+| 10 | Ambiguous write | `controller.test.ts`, `phase.test.ts`, e2e | See below |
 | 11 | Deployment fails or crashes | `controller.test.ts`, `phase.test.ts` | FAILED → *Failed to start*; SUCCESS then CRASHED → *Crashed*; a newer failure doesn't hide an older active deployment |
-| 12 | Refresh / navigation mid-operation | `controller.test.ts`, e2e | reload keeps the server-held operation; a server restart still shows *starting* from Railway's data |
-| 13 | Unauthorized mutation on the route | `routes.test.ts`, e2e | no cookie, forged cookie, expired cookie → 401; cross-origin → 403 |
-| 14 | Token never in bundle or errors | `client.test.ts`, `controller.test.ts`, `check-bundle-secrets.mjs` | redacted when Railway echoes it; absent from state, errors and logs; bundle scan for 7 server-only strings (verified to fail on a planted leak) |
-| 15 | Labels match Railway data | `phase.test.ts`, `schema.test.ts` | every `DeploymentStatus` mapped; enum list equals the schema's; unknown status → explicit error, not a guess |
+| 12 | Refresh / navigation mid-operation | `controller.test.ts`, e2e | Reload keeps the server-held operation; restart falls back to Railway's data |
+| 13 | Unauthorized mutation | `routes.test.ts`, e2e | No, forged or expired cookie → 401; cross-origin → 403 |
+| 14 | Token never leaked | `client.test.ts`, `controller.test.ts`, `check-bundle-secrets.mjs`, read-check run | Redacted when echoed; absent from state, errors and logs; bundle scan (verified to fail on a planted leak); `check:live-read` output redacts it (verified against a local stand-in API that echoed it) |
+| 15 | Labels match Railway data | `phase.test.ts`, `schema.test.ts` | All 13 `DeploymentStatus` values mapped; enum equals the schema's; unknown status → explicit error |
 
-## Results
+### Ambiguous writes (risk 10) in detail
 
-Recorded 2026-11-07, Node 22.23.4, Next.js 16.4.5.
+| Scenario | Expected behaviour | Test |
+|---|---|---|
+| Timeout, but Railway applied it | The new deployment ID is found by reading and tracked; 1 mutation | `controller.test.ts` |
+| Timeout, never applied | **Still blocked after an hour**; wording changes to "not confirmed"; never retried | `controller.test.ts`, `phase.test.ts` |
+| Railway lists it 45s later | Adopted and tracked, no owner decision needed, no duplicate | `controller.test.ts` |
+| Owner decision before 20s / for another operation | Refused (409) | `controller.test.ts` |
+| Deployment appears between the owner's look and click | Decision refused (409); tracked instead | `controller.test.ts` |
+| Appears *after* the owner allowed actions | Logged as a late arrival; Start blocked again from Railway's data | `controller.test.ts` |
+| Unconfirmed stop | Blocked until the deployment is seen REMOVING; never resent | `controller.test.ts` |
+| Accepted start never listed | Decision offered at 60s, not before; actions stay blocked | `phase.test.ts` |
+| Whole flow in a browser | "Confirming" → (20s) → "Start not confirmed", still unavailable → **Allow actions again** → Start enabled, logged as *Owner decision* | e2e |
+
+## Results: local, simulated Railway
+
+Recorded 2026-11-07 (IST), Node 22.23.4, Next.js 16.4.5, Chrome 153.
 
 | Gate | Result |
 |---|---|
 | `npm run typecheck` | ✅ 0 errors (strict, `noUncheckedIndexedAccess`) |
 | `npm run lint` | ✅ 0 problems (`--max-warnings=0`) |
-| `npm test` | ✅ **87 passed**, 6 files, ~1.6s |
-| `npm run build` | ✅ production build |
-| `npm run check:bundle` | ✅ 39 files scanned, 7 forbidden strings absent. Negative test: a planted `Project-Access-Token` string → exit 1 |
-| `npm run e2e` | ✅ **5 passed**, ×3 consecutive runs (15/15), ~38s each, Chrome 153 |
-| Browser console during full lifecycle | ✅ 0 errors |
+| `npm test` | ✅ **104 passed**, 7 files |
+| `npm run build` | ✅ clean production build |
+| `npm run check:bundle` | ✅ 39 files scanned, 7 forbidden strings absent. Negative test: a planted string → exit 1 |
+| `npm run e2e` | ✅ **6 passed, three consecutive runs (18/18)** |
+| Console errors across 13 captured UI states | ✅ 0 |
 
-E2E covers: the login gate, the wrong-passphrase message, the full start → active → stop (with Escape-to-cancel) → removed → start-from-keyboard cycle, double-click, reload mid-start, no horizontal scroll at 360px, and the spinner animation disabled under `prefers-reduced-motion`.
+E2E covers: the login gate (401/403); a wrong passphrase; start → active → stop (with Escape to cancel) → removed → start from the keyboard; double-click; reload mid-start; the unavailable Start button being focusable, described and inert; no horizontal scroll at 360px; reduced motion; and the unconfirmed-start decision flow.
 
-## Not yet verified (needs the live Railway project)
+## Results: static verification against Railway's sources
 
-These are the checklist in `docs/DEPLOY.md` §7. Until they're run, every claim about real Railway behaviour rests on the schema and docs, not on observation.
+Checked 2026-11-07. No live API call was involved.
 
-| Item | Status |
-|---|---|
-| A project token can read `serviceInstance` / `deployments` and run both mutations | ⏳ pending |
-| `serviceInstanceDeployV2` on an image service walks to SUCCESS | ⏳ pending |
-| `deploymentRemove` walks REMOVING → REMOVED and leaves the service intact | ⏳ pending |
-| Real `X-RateLimit-*` header values | ⏳ pending |
-| Whether Railway returns 401 or 200 + "Not Authorized" for a bad token (both are handled) | ⏳ pending |
-| Deployed app: protected, no token leak, start → stop → start | ⏳ pending |
+| Claim | Source | Result |
+|---|---|---|
+| All four operations are valid; no deprecated fields | `railwayapp/cli` schema (CLI `5a07ac2`, 2026-11-06; schema refreshed `4a13c46`, 2026-09-28) | ✅ enforced in `schema.test.ts` |
+| `serviceInstanceDeployV2(environmentId!, serviceId!, commitSha?) → String!` | same | ✅ |
+| `deploymentRemove(id!) → Boolean!` | same | ✅ |
+| `DeploymentStatus` = exactly the 13 values the app maps | same | ✅ |
+| `railway down` uses `deploymentRemove` | CLI `src/commands/down.rs:100` | ✅ |
+| CLI sends the same `serviceInstanceDeployV2` call | CLI `ServiceInstanceDeploy.graphql` (used by `functions new` and `push`) | ✅. *Earlier docs wrongly said `railway up`; corrected.* |
+| Project token → `Project-Access-Token`; workspace → `Authorization: Bearer` | docs.railway.com/integrations/api | ✅ matches `transport.ts` |
+| 100 requests/hour on Free, 1,000 on Hobby, 10 per second on Hobby; 429 + `Retry-After`; `X-RateLimit-Limit/Remaining/Reset` | same | ✅ handled. Reset's format isn't documented, so it's logged, not parsed |
+| Active only after the healthcheck succeeds; healthcheck uses `PORT`; any 2xx | docs.railway.com/deployments/healthchecks, /reference | ✅ runbook sets `PORT` and `WHOAMI_PORT_NUMBER` to 8080 |
+| Removed deployments go `Removing` → `Removed` | docs.railway.com/deployments/reference | ✅ |
+| `deploymentStop` is documented ("Stop a running deployment") | docs.railway.com/integrations/api/manage-deployments | ✅. *Earlier docs said otherwise; corrected in DECISIONS.md.* |
+| Dashboard "Completed" status has an API enum value | schema | ❌ none exists. How the API reports it is **unknown**; not expected with whoami |
+| whoami v1.12.0 exists, has `/health`, port from `WHOAMI_PORT_NUMBER` (default 80) | traefik/whoami source at tag v1.12.0 | ✅ |
 
-Record each with the time observed.
+## Live evidence (fill in; leave ⏳ until seen)
+
+| Step (DEPLOY.md) | Observed at | Result / values |
+|---|---|---|
+| §5 read check: HTTP status, GraphQL errors | ⏳ | |
+| §5 `x-ratelimit-limit` / `-remaining` / `-reset` values | ⏳ | |
+| §5 `project`/`environment` names readable with a project token? | ⏳ | |
+| §7 app deployed, `/api/health` → `{"ok":true}` | ⏳ | |
+| §8 A1–A4 unauthenticated access refused | ⏳ | |
+| §8 B1–B4 live mode, correct service, headers logged | ⏳ | |
+| §8 C1 project token can run `serviceInstanceDeployV2` | ⏳ | |
+| §8 C3 time from Requested to Active | ⏳ | |
+| §8 C5 project token can run `deploymentRemove`; REMOVING → REMOVED observed | ⏳ | |
+| §8 C6 service still exists after Stop | ⏳ | |
+| §8 C7 second start gets a new deployment ID | ⏳ | |
+| §8 D1–D3 no token in responses, HTML or logs | ⏳ | |

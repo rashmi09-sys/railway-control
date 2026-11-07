@@ -12,7 +12,18 @@ import type { Transport } from "./transport";
  * Timings are invented for the simulation; they are not Railway's.
  */
 
-export type MockScenario = "happy" | "fail" | "crash" | "slow";
+/**
+ * happy       deploys succeed
+ * fail        deploys end FAILED
+ * crash       deploys reach SUCCESS, then CRASHED
+ * slow        every phase takes 3x longer
+ * lost-start  the first start times out and never reaches "Railway"
+ * late-start  the first start times out, but "Railway" applies it 35s later
+ */
+export const MOCK_SCENARIOS = ["happy", "fail", "crash", "slow", "lost-start", "late-start"] as const;
+export type MockScenario = (typeof MOCK_SCENARIOS)[number];
+
+const LATE_START_DELAY_MS = 35_000;
 
 interface MockDeployment {
   id: string;
@@ -34,6 +45,7 @@ export class MockRailway {
   private readonly now: () => number;
   private readonly scale: number;
   private readonly outcome: MockDeployment["outcome"];
+  private firstStartSeen = false;
   readonly serviceName = "hello-container";
   readonly image = "traefik/whoami:v1.12.0";
   readonly domain = "hello-container.mock.invalid";
@@ -63,6 +75,16 @@ export class MockRailway {
     return { status: "SUCCESS", at: settled };
   }
 
+  /**
+   * Railway keeps one deployment per service: once a newer one is online, the
+   * older one is removed (docs: deployments/reference, "Singleton Deploys").
+   */
+  private retireSuperseded(): void {
+    const online = this.deployments.filter((d) => d.removeRequestedAt === null && this.statusOf(d).status === "SUCCESS");
+    const newest = online.reduce<MockDeployment | null>((a, d) => (!a || d.createdAt > a.createdAt ? d : a), null);
+    for (const d of online) if (d !== newest) d.removeRequestedAt = this.now();
+  }
+
   /** True when the simulated container would answer HTTP. */
   isServing(): boolean {
     return this.deployments.some((d) => this.statusOf(d).status === "SUCCESS");
@@ -84,6 +106,7 @@ export class MockRailway {
       case "ControlNames":
         return { data: { project: { name: "control-sandbox" }, environment: { name: "production" } } };
       case "ControlState": {
+        this.retireSuperseded();
         const all = [...this.deployments].sort((a, b) => b.createdAt - a.createdAt).map((d) => this.snapshot(d));
         const active = all.filter((d) => d.status === "SUCCESS" || d.status === "CRASHED" || d.status === "SLEEPING");
         return {
@@ -100,11 +123,6 @@ export class MockRailway {
       }
       case "ControlStart": {
         const d: MockDeployment = { id: randomUUID(), createdAt: this.now(), removeRequestedAt: null, outcome: this.outcome };
-        // Singleton deploys: when the new one is up, Railway removes the old.
-        // Approximated by removing any serving deployment immediately.
-        for (const old of this.deployments) {
-          if (old.removeRequestedAt === null && this.statusOf(old).status === "SUCCESS") old.removeRequestedAt = this.now();
-        }
         this.deployments.push(d);
         return { data: { serviceInstanceDeployV2: d.id } };
       }
@@ -126,6 +144,14 @@ export class MockRailway {
         signal.addEventListener("abort", () => (clearTimeout(t), reject(signal.reason)), { once: true });
       });
     }
+    // Ambiguous-write scenarios: the caller sees a timeout either way.
+    const scenario = this.opts.scenario;
+    if (req.operationName === "ControlStart" && !this.firstStartSeen && (scenario === "lost-start" || scenario === "late-start")) {
+      this.firstStartSeen = true;
+      if (scenario === "late-start") setTimeout(() => this.handle("ControlStart", {}), LATE_START_DELAY_MS).unref?.();
+      throw Object.assign(new Error("Simulated timeout"), { name: "TimeoutError" });
+    }
+    if (req.operationName === "ControlStart") this.firstStartSeen = true;
     const body = JSON.stringify(this.handle(req.operationName, req.variables));
     return { status: 200, headers: new Headers({ "content-type": "application/json" }), body };
   };

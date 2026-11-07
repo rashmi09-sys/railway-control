@@ -1,4 +1,4 @@
-import { isTerminal, STATUS_LABEL, type DeploymentStatus } from "./status";
+import { isInProgress, STATUS_LABEL, type DeploymentStatus } from "./status";
 import type { ControlState } from "./types";
 
 export type StationKind = "observed" | "current" | "failed" | "expected";
@@ -47,7 +47,9 @@ export function buildRail(s: ControlState): Station[] {
 
   s.timeline.forEach((t, i) => {
     const last = i === s.timeline.length - 1;
-    const kind: StationKind = FAILURE.has(t.status) ? "failed" : last && !isTerminal(t.status) ? "current" : "observed";
+    // "Current" means still changing. A settled state (Active, Sleeping) is a fact, not a step in progress.
+    const changing = isInProgress(t.status) || t.status === "REMOVING";
+    const kind: StationKind = FAILURE.has(t.status) ? "failed" : last && changing ? "current" : "observed";
     events.push({ at: t.firstSeenAt, station: { key: `${t.status}-${i}`, label: STATUS_LABEL[t.status], kind, raw: t.status } });
   });
 
