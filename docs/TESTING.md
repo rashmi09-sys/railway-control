@@ -148,6 +148,26 @@ A fresh copy of exactly the committed files was built and run the way Railpack d
 | `npm audit --omit=dev` | ✅ 0 vulnerabilities |
 | `npm audit` (including dev) | ⚠️ 8 moderate, all `minimatch` via `eslint-config-next`'s lint plugins. Never executed at runtime. npm's fix is a downgrade to `eslint-config-next@15` (breaking), so not applied. |
 
+## Handoff verification (local, 2026-11-07, commit `b797a3b`)
+
+A fresh clone was installed and built the way Railpack documents, then started with Railway-style variables. This is local evidence, **not** a Railway deployment.
+
+| Check | Result |
+|---|---|
+| Fresh clone: tracked files | 125 |
+| `npm ci` (`NODE_ENV=production`, `NPM_CONFIG_PRODUCTION=false`, `CI=true`) | ✅ 388 packages |
+| `next build` with no app secrets set | ✅ |
+| `npm start` with `PORT=8137`, `RAILWAY_ENVIRONMENT_ID`, a dummy token, and target IDs | ✅ |
+| `/api/health` with `Host: healthcheck.railway.app` | ✅ `{"ok":true}` |
+| Headers on `/login` | ✅ CSP (`frame-ancestors 'none'`, `connect-src 'self'`), HSTS, `X-Frame-Options: DENY`, `nosniff` |
+| Signed out: `/api/state`, start POST | ✅ 401, 401 |
+| Sign-in through an internal `Host` with `X-Forwarded-Host` | ✅ 200, `__Host-rc_session=…; Path=/; HttpOnly; SameSite=Strict; Secure` |
+| Sign-in from another Origin | ✅ 403 |
+| Railway unreachable from the sandbox | ✅ typed `network` error, no crash |
+| Dummy token in the state JSON, login HTML, home HTML, server log | ✅ 0 in each |
+| `RAILWAY_MODE=mock` with `RAILWAY_ENVIRONMENT_ID` set | ✅ refused; the page shows a generic message, the log names the cause |
+| `npm audit --omit=dev` | ✅ 0 vulnerabilities |
+
 ## Live evidence (fill in; leave ⏳ until seen)
 
 | Step (DEPLOY.md) | Observed at | Result / values |
