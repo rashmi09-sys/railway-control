@@ -58,9 +58,9 @@ npm run check
 **Expected:** `npm ci` ends with `added … packages`. `npm run check` ends with these lines, among others:
 
 ```
-Tests  104 passed (104)
+Tests  152 passed (152)
 ✓ Compiled successfully
-Client bundle clean: 41 files scanned, 7 forbidden strings absent.
+Client bundle clean: 24 files scanned, 7 forbidden strings absent.
 ```
 
 **Optional: see the app with simulated Railway.** Create a file called `.env.local` in the `railway-control` folder containing:
@@ -70,6 +70,8 @@ RAILWAY_MODE=mock
 OWNER_PASSPHRASE=local-demo-passphrase
 SESSION_SECRET=local-demo-session-secret-0123456789abcdef
 ```
+
+The file must be named exactly `.env.local` (not `.env.local.txt`) and sit next to `package.json`. If `npm run dev` was already running, stop it with Ctrl+C and start it again: Next.js reads `.env.local` only at startup. Without this file the page says *This app isn't configured yet*, and in development Next.js also shows the server's log line (for example `OWNER_PASSPHRASE must be set…`) in a red **Console Error** overlay. That is expected, not a crash.
 
 Then run `npm run dev`, open http://localhost:3000 and sign in with `local-demo-passphrase`. An amber **Mock mode** banner shows it's simulated, and the top bar says **Simulated** (never **Live**, which means a real Railway read). Press Ctrl+C to stop. `.env.local` is git-ignored, and mock mode refuses to run on Railway.
 
