@@ -2,7 +2,8 @@
    border #33323E (selected: #6E31AA). Name 16/24 600; status 14/20 #A1A0AB. */
 .node {
   --tone: var(--idle);
-  width: 288px;
+  width: 100%;
+  max-width: 288px;
   min-height: 144px;
   display: flex;
   flex-direction: column;

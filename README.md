@@ -22,7 +22,7 @@ The interface keeps three things apart: *Railway accepted the request*, *Railway
 | ![Start not confirmed: owner decision with risk](docs/screenshots/current/d10b-decision.png) | ![Token rejected: last known state, actions blocked, Try again](docs/screenshots/current/d11-unauthorized.png) |
 | ![Restarting: SUCCESS but the container is crash-looping](docs/screenshots/current/d18-restarting.png) | ![Phone, deploying](docs/screenshots/current/m04-deploying.png) |
 
-Every state has its own screenshot in [`docs/screenshots/current/`](docs/screenshots/current), at desktop and phone sizes (38). The look follows Railway's dashboard, using values measured from the live product ([docs/RAILWAY-UI-TOKENS.md](docs/RAILWAY-UI-TOKENS.md)). The previous design is in [`previous/`](docs/screenshots/previous), and `compare-*.png` puts the two side by side. Why each change was made: [docs/UI-DESIGN.md](docs/UI-DESIGN.md).
+Every state has its own screenshot in [`docs/screenshots/current/`](docs/screenshots/current), at desktop and phone sizes (38, plus 1024px and 1600px layout checks). The look follows Railway's dashboard, using values measured from the live product ([docs/RAILWAY-UI-TOKENS.md](docs/RAILWAY-UI-TOKENS.md)). The previous design is in [`previous/`](docs/screenshots/previous), and `compare-*.png` puts the two side by side. Why each change was made: [docs/UI-DESIGN.md](docs/UI-DESIGN.md).
 
 ## Quick start (local, mock mode)
 

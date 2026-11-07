@@ -33,7 +33,16 @@ header (56px): mark · project / environment / service ............ Simulated ·
 └──────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Below 1000px the canvas is hidden and the panel takes the full width. On phones, the action goes full width under the name and the stage track turns vertical.
+**Canvas/panel split (final layout pass).** The canvas is a fixed 336px column: the 288px node plus 24px each side, or 280px below 1180px. The node sits at the top, beside the panel's header. The service panel takes all the remaining width, about 74% at 1280px, up from 64%.
+
+Options I considered:
+- **A resizable splitter.** Rejected: drag code plus keyboard handling, for one service nobody needs to resize around.
+- **An adaptive percentage split.** Rejected: it still gives a near-empty canvas most of the screen on wide monitors.
+- **Removing the canvas.** Rejected: the purple-bordered node is what says "this service is selected" in Railway's language.
+
+Checked at 900, 1024, 1280 and 1600px wide (`d21`/`d22` screenshots), with no horizontal scroll.
+
+Below 900px the canvas is hidden and the panel takes the full width. On phones, the action goes full width under the name and the stage track turns vertical.
 
 ## What changed from the previous design, and why
 
@@ -60,6 +69,18 @@ Below 1000px the canvas is hidden and the panel takes the full width. On phones,
 - **Mock mode** shows "Simulated", never "Live".
 - **Stale data** shows "last known", and actions are blocked.
 - **No horizontal scroll at 360px.** Reduced motion stops all animation. The skip link and focus rings are kept.
+
+## Final UX check: the five questions, answered at a glance
+
+| Question | Where the answer is |
+|---|---|
+| Which service is selected? | The purple-bordered node, top-left, beside a panel with the same name |
+| Is it running? | The status dot and line under the name ("Running", "Initializing", "Start not confirmed") |
+| What action is available? | The one primary button, top-right. When unavailable it's hatched, and the line under the status says why. |
+| What is the deployment doing? | The current deployment card: Railway's raw status badge, and the stage track with timings |
+| Where are history and errors? | The Activity tab (with a count) and the Details tab. Error and decision banners sit above every tab. |
+
+The UI is frozen after this pass. The next step is live Railway deployment and validation (DEPLOY.md).
 
 ## Not built
 
