@@ -4,137 +4,161 @@
 }
 .head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px 12px;
 }
 .title {
   font-size: var(--t-sm);
   font-weight: 600;
   color: var(--text-2);
 }
+.deployment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--t-xs);
+  color: var(--text-3);
+}
 .muted {
   color: var(--text-3);
-  font-size: var(--t-sm);
 }
 
+/* ── Track: horizontal by default ── */
 .rail {
+  --node: 18px;
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
+  gap: 0;
 }
 .step {
   --c: var(--text-2);
   position: relative;
   display: grid;
-  align-content: start;
-  gap: 2px;
-  padding: 22px 10px 0 0;
+  grid-template-rows: var(--node) auto auto;
+  gap: 6px;
+  padding-right: 12px;
+  min-width: 0;
 }
-/* Connector to the next step */
-.step::before {
+/* Connector from this node to the next one */
+.step:not(:last-child)::after {
   content: "";
   position: absolute;
-  top: 5px;
-  left: 12px;
-  right: 2px;
+  top: calc(var(--node) / 2 - 1px);
+  left: calc(var(--node) + 6px);
+  right: 6px;
   height: 2px;
   border-radius: 1px;
   background: var(--border-strong);
 }
-.step:last-child::before {
-  display: none;
+.step[data-kind="observed"]:not(:last-child)::after {
+  background: color-mix(in srgb, var(--text-2) 55%, transparent);
 }
-.step:has(+ [data-kind="expected"])::before {
-  background: repeating-linear-gradient(90deg, var(--border-strong) 0 5px, transparent 5px 9px);
-}
+
 .node {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 12px;
-  height: 12px;
+  display: grid;
+  place-items: center;
+  width: var(--node);
+  height: var(--node);
   border-radius: 50%;
-  background: var(--text-2);
-}
-.step[data-kind="current"] {
-  --c: var(--pending);
-}
-.step[data-kind="current"] .node {
-  background: var(--pending);
-  box-shadow: 0 0 0 3px var(--pending-soft);
-}
-.step[data-kind="failed"] {
-  --c: var(--err);
-}
-.step[data-kind="failed"] .node {
-  background: var(--err);
-}
-.step[data-kind="expected"] .node {
-  background: transparent;
-  border: 1.5px dashed var(--text-3);
+  color: var(--surface);
+  background: var(--c);
 }
 .label {
   font-size: var(--t-sm);
   font-weight: 500;
   color: var(--text);
-}
-.step[data-kind="current"] .label,
-.step[data-kind="failed"] .label {
-  color: var(--c);
-}
-.step[data-kind="expected"] .label {
-  color: var(--text-3);
-  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .time {
+  font-family: var(--mono);
   font-size: var(--t-xs);
   color: var(--text-3);
 }
 .for {
+  font-family: var(--sans);
+}
+
+/* A settled lifecycle ends in the panel's state colour (Running green, Stopped grey). */
+.step[data-kind="observed"]:last-child {
+  --c: var(--tone, var(--text-2));
+}
+.step[data-kind="current"] {
+  --c: var(--pending);
+}
+.step[data-kind="current"] .node {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--pending);
+}
+.step[data-kind="current"] .node::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pending);
+  animation: breathe 1.6s ease-in-out infinite;
+}
+.step[data-kind="current"] .label {
   color: var(--pending);
 }
+.step[data-kind="failed"] {
+  --c: var(--err);
+}
+.step[data-kind="failed"] .label {
+  color: var(--err);
+}
+.step[data-kind="expected"] .node {
+  background: transparent;
+  border: 1.5px dashed var(--border-control);
+}
+.step[data-kind="expected"] .label {
+  color: var(--text-3);
+}
+
+@keyframes breathe {
+  50% {
+    transform: scale(0.55);
+    opacity: 0.6;
+  }
+}
+
 .note {
   font-size: var(--t-xs);
   color: var(--text-3);
 }
 
-@media (max-width: 560px) {
+/* ── Phones: the same track, vertical ── */
+@media (max-width: 640px) {
   .rail {
     grid-auto-flow: row;
+    grid-auto-columns: auto;
   }
   .step {
-    grid-template-columns: 1fr auto;
-    padding: 0 0 16px 24px;
+    grid-template-columns: var(--node) minmax(0, 1fr) auto;
+    grid-template-rows: auto;
+    align-items: center;
+    column-gap: 12px;
+    padding: 0 0 16px;
   }
-  .label {
-    grid-column: 1;
+  .step:last-child {
+    padding-bottom: 0;
   }
-  .time {
-    grid-column: 2;
-    grid-row: 1;
-    text-align: right;
-  }
-  .step::before {
-    top: 16px;
-    bottom: 2px;
-    left: 5px;
+  .step:not(:last-child)::after {
+    top: calc(var(--node) + 3px);
+    bottom: 3px;
+    left: calc(var(--node) / 2 - 1px);
     right: auto;
     width: 2px;
     height: auto;
   }
-  .step:has(+ [data-kind="expected"])::before {
-    background: repeating-linear-gradient(180deg, var(--border-strong) 0 5px, transparent 5px 9px);
+  .time {
+    text-align: right;
   }
-  .node {
-    top: 4px;
-  }
-}
-
-/* A settled lifecycle ends in the panel's state colour (Running green, Stopped grey). */
-.step[data-kind="observed"]:last-child .node {
-  background: var(--tone, var(--text-2));
 }

@@ -1,0 +1,19 @@
+.raw {
+  --c: var(--text-2);
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  padding: 4px 6px 3px;
+  border-radius: 4px;
+  color: var(--c);
+  background: color-mix(in srgb, var(--c) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 28%, transparent);
+  white-space: nowrap;
+}
+.raw[data-tone="ok"] { --c: var(--ok); }
+.raw[data-tone="err"] { --c: var(--err); }
+.raw[data-tone="warn"] { --c: var(--warn); }
+.raw[data-tone="pending"] { --c: var(--pending); }

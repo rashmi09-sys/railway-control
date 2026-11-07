@@ -46,7 +46,7 @@ test.describe.serial("Railway Control in mock mode", () => {
     const topBar = page.getByRole("banner");
     await expect(topBar).toContainText("Simulated");
     await expect(topBar).not.toContainText("Live");
-    await expect(page.getByText("Last read from the Railway simulation")).toBeVisible();
+    await expect(page.getByText("From the Railway simulation, by this app's server")).toBeVisible();
     await expect(headline(page)).toHaveText("Stopped");
 
     // Double-click: one request.

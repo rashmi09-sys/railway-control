@@ -10,9 +10,13 @@ import {
   leverLabel,
   phaseLabel,
   phaseTone,
+  deploymentRows,
+  pollingSummary,
   sourceName,
+  statusTone,
 } from "@/components/presentation";
-import type { AuditEntry, ControlState, Phase, PhaseView, TargetService } from "@/domain/types";
+import { DEPLOYMENT_STATUSES } from "@/domain/status";
+import type { AuditEntry, DeploymentSnapshot, ControlState, Phase, PhaseView, TargetService } from "@/domain/types";
 
 const PHASES: Phase[] = ["stopped", "starting", "running", "stopping", "reconciling", "restarting", "failed", "crashed", "sleeping"];
 const AT = "2026-11-07T10:00:00.000Z";
@@ -171,5 +175,53 @@ describe("activity", () => {
   it("last action is the newest entry, or nothing", () => {
     expect(lastAction([])).toBeNull();
     expect(lastAction([e({ status: "FAILED" }), e({ outcome: "accepted" })])).toMatchObject({ title: "Observed start", tone: "err" });
+  });
+});
+
+describe("Railway's raw statuses", () => {
+  it("every status has a tone; only SUCCESS is green, only FAILED/CRASHED red", () => {
+    for (const st of DEPLOYMENT_STATUSES) expect(statusTone(st)).toMatch(/^(ok|pending|warn|err|idle)$/);
+    expect(DEPLOYMENT_STATUSES.filter((x) => statusTone(x) === "ok")).toEqual(["SUCCESS"]);
+    expect(DEPLOYMENT_STATUSES.filter((x) => statusTone(x) === "err")).toEqual(["FAILED", "CRASHED"]);
+    expect(statusTone("REMOVING")).toBe("pending");
+    expect(statusTone("REMOVED")).toBe("idle");
+  });
+});
+
+describe("deployments list", () => {
+  const dep = (id: string, createdAt: string, status: DeploymentSnapshot["status"] = "REMOVED"): DeploymentSnapshot => ({
+    id,
+    status,
+    createdAt,
+    statusUpdatedAt: null,
+    stopped: false,
+    instances: [],
+  });
+  const base = state();
+  const s = state({
+    observation: { ...base.observation!, deployments: [dep("old", "2026-11-06T10:00:00Z"), dep("new", "2026-11-07T10:00:00Z", "SUCCESS")] },
+    view: view({ focus: dep("new", "2026-11-07T10:00:00Z", "SUCCESS") }),
+    audit: [{ at: AT, action: "start", outcome: "accepted", deploymentId: "new", detail: "" }],
+  });
+  it("is Railway's list, newest first, with nothing added or removed", () => {
+    expect(deploymentRows(s).map((r) => r.deployment.id)).toEqual(["new", "old"]);
+  });
+  it("tags only what this app can prove: the headline's deployment, and ones Railway created for this app's Start", () => {
+    expect(deploymentRows(s).map((r) => [r.current, r.startedHere])).toEqual([
+      [true, true],
+      [false, false],
+    ]);
+  });
+  it("an attempted or unconfirmed start never claims a deployment", () => {
+    const t = state({ ...s, audit: [{ at: AT, action: "start", outcome: "unconfirmed", detail: "" }] });
+    expect(deploymentRows(t).some((r) => r.startedHere)).toBe(false);
+  });
+});
+
+describe("polling summary", () => {
+  it("reports the server's own interval, and a pause during a rate limit", () => {
+    expect(pollingSummary(state({ nextPollMs: 3000 }))).toBe("Every 3s while open");
+    expect(pollingSummary(state({ nextPollMs: 180_000 }))).toBe("Every 3 min while open");
+    expect(pollingSummary(state({ rateLimitedUntil: AT }))).toBe("Paused by Railway's rate limit");
   });
 });

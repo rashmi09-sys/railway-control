@@ -1,4 +1,5 @@
-import type { ActionKind, AuditEntry, ControlState, Phase, PhaseView } from "@/domain/types";
+import { isInProgress, type DeploymentStatus } from "@/domain/status";
+import type { ActionKind, AuditEntry, ControlState, DeploymentSnapshot, Phase, PhaseView } from "@/domain/types";
 
 /**
  * Pure helpers that turn server state into UI vocabulary. No React here, so
@@ -126,3 +127,40 @@ export function lastAction(audit: AuditEntry[]): { entry: AuditEntry; title: str
 
 /** Where the panel's data comes from, for labels that name the source. */
 export const sourceName = (simulated: boolean): string => (simulated ? "the Railway simulation" : "Railway");
+
+/** Tone for one of Railway's raw deployment statuses (the deployments list and badges). */
+export function statusTone(s: DeploymentStatus): Tone {
+  if (s === "SUCCESS") return "ok";
+  if (s === "FAILED" || s === "CRASHED") return "err";
+  if (s === "NEEDS_APPROVAL") return "warn";
+  if (isInProgress(s) || s === "REMOVING") return "pending";
+  return "idle"; // REMOVED, SLEEPING, SKIPPED
+}
+
+export interface DeploymentRow {
+  deployment: DeploymentSnapshot;
+  /** The deployment the headline is about. */
+  current: boolean;
+  /** Railway accepted a start from this app and returned this ID (from the activity log). */
+  startedHere: boolean;
+}
+
+/**
+ * Railway's deployment list for the service, newest first, exactly as last
+ * read. The two tags are this app's own facts, never inferred from timing.
+ */
+export function deploymentRows(s: ControlState): DeploymentRow[] {
+  const deployments = s.observation?.deployments ?? [];
+  const focusId = s.view?.focus?.id ?? null;
+  const ours = new Set(s.audit.filter((a) => a.action === "start" && a.outcome === "accepted" && a.deploymentId).map((a) => a.deploymentId));
+  return [...deployments]
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+    .map((d) => ({ deployment: d, current: d.id === focusId, startedHere: ours.has(d.id) }));
+}
+
+/** How the app is refreshing, from the server's own polling decision. */
+export function pollingSummary(s: ControlState): string {
+  if (s.rateLimitedUntil) return "Paused by Railway's rate limit";
+  const sec = Math.round(s.nextPollMs / 1000);
+  return `Every ${sec < 60 ? `${sec}s` : `${Math.round(sec / 60)} min`} while open`;
+}

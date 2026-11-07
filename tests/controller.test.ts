@@ -81,6 +81,20 @@ describe("start", () => {
     expect((await h.read()).view?.phase).toBe("crashed");
   });
 
+  it("instance health travels end to end: a crash-looping container under SUCCESS reads as 'restarting'", async () => {
+    const h = harness({ scenario: "restarting" });
+    await h.controller.start();
+    h.advance(6000);
+    const running = await h.read();
+    expect(running.view?.phase).toBe("running");
+    expect(running.view?.focus?.instances).toEqual(["RUNNING"]); // parsed from instances { status }, not dropped
+    h.advance(7000);
+    const looping = await h.read();
+    expect(looping.view?.focus?.status).toBe("SUCCESS");
+    expect(looping.view?.focus?.instances).toEqual(["RESTARTING"]);
+    expect(looping.view).toMatchObject({ phase: "restarting", stop: { enabled: true } });
+  });
+
   it("a GraphQL error on the mutation is a clean rejection: no pending op, Start still available", async () => {
     const h = harness();
     h.fault("ControlStart", async () => respond(200, { data: null, errors: [{ message: "Service is not deployable" }] }));

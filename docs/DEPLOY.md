@@ -292,10 +292,10 @@ Open the browser's developer tools (F12) → **Network** before C1.
 | C4 | Look at **Public URL** in the panel | **Responding (HTTP 200)**. Open the whoami domain yourself as well. |
 | C5 | *Stop* → read the dialog → *Stop container* | *Stop requested* → *Removing deployment* → *Stopped* with `REMOVED` |
 | C6 | Open `hello-container` in Railway | **The service still exists**, with its variables and domain. The deployment shows **Removed**. |
-| C7 | *Start* again | A **new** deployment ID (the **Deployment** box under the panel) reaches *Running* |
+| C7 | *Start* again | A **new** deployment ID (in **Details → Deployment**, and as a new top row in **Deployments**, tagged *Started from this app*) reaches *Running*. Compare the Deployments panel with the target's Deployments tab in Railway: same IDs, same statuses. |
 | C8 | Stop it again | Back to *Stopped*. Leave it stopped to keep cost near zero. |
 
-📸 **E09**: C1 mid-deploy, showing the hatched button and the timeline. 📸 **E10**: Network tab showing one POST. 📸 **E11**: C3 Running. 📸 **E12**: C5 Stopped with the Activity log. 📸 **E13**: C6, the target service still present in Railway. 📸 **E14**: C7, a different deployment ID.
+📸 **E09**: C1 mid-deploy, showing the hatched button and the Progress track. 📸 **E10**: Network tab showing one POST. 📸 **E11**: C3 Running. 📸 **E12**: C5 Stopped with the Activity log. 📸 **E13**: C6, the target service still present in Railway. 📸 **E14**: C7, a different deployment ID.
 
 **If C1 shows "Rejected start" with *Not Authorized*:** the project token can read but not deploy. Tell me, then use the fallback:
 

@@ -4,7 +4,7 @@
   justify-items: start;
   padding: 28px 22px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--r-lg);
   background: var(--surface);
   background-image: linear-gradient(var(--err), var(--err));
   background-size: 100% 2px;
@@ -25,24 +25,53 @@
   margin-bottom: 6px;
 }
 
+/* ── Workspace: the operation on the left, the facts behind it on the right ── */
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 344px;
+  gap: 16px;
+  align-items: start;
+}
+.mainCol {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.aside {
+  position: sticky;
+  top: 72px; /* below the sticky top bar */
+  min-width: 0;
+}
+@media (max-width: 1000px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .aside {
+    position: static;
+  }
+}
+
 .skeleton {
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  overflow: hidden;
+  display: grid;
+  gap: 20px;
 }
 .skHead {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--border);
+  gap: 14px;
 }
-.skBody {
+.skLines {
+  display: grid;
+  gap: 8px;
+}
+.skCard {
   display: grid;
   gap: 12px;
   justify-items: start;
-  padding: 22px 18px 20px;
+  padding: 22px 20px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
 }
 .sk {
   display: block;
@@ -53,6 +82,7 @@
 .skLabel {
   color: var(--text-2);
   font-size: var(--t-sm);
+  margin-top: 6px;
 }
 @keyframes breathe {
   50% {

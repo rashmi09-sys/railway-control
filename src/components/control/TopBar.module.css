@@ -1,6 +1,10 @@
 .bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
   border-bottom: 1px solid var(--border);
-  background: var(--bg);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(8px);
 }
 .inner {
   display: flex;
@@ -9,8 +13,8 @@
   gap: 8px 20px;
   max-width: calc(var(--content) + 2 * var(--gutter));
   margin: 0 auto;
-  padding: 12px var(--gutter);
-  min-height: 56px;
+  padding: 10px var(--gutter);
+  min-height: 52px;
 }
 .brand {
   display: inline-flex;
@@ -34,6 +38,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.env {
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  font-size: var(--t-xs);
+  color: var(--text-2);
 }
 .service {
   color: var(--text);
@@ -72,6 +83,10 @@
 }
 
 @media (max-width: 640px) {
+  /* The read time is in Details; on a phone the bar keeps only the freshness word. */
+  .since {
+    display: none;
+  }
   .crumbs {
     order: 3;
     flex-basis: 100%;

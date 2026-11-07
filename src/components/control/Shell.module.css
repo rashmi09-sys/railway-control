@@ -18,7 +18,7 @@
   width: 100%;
   max-width: calc(var(--content) + 2 * var(--gutter));
   margin: 0 auto;
-  padding: 28px var(--gutter) 40px;
+  padding: 24px var(--gutter) 40px;
   display: grid;
   align-content: start;
   gap: 20px;

@@ -3,7 +3,9 @@
 import { useCallback, useState } from "react";
 import type { ErrorView } from "@/domain/types";
 import { Activity } from "./control/Activity";
-import { Details } from "./control/Details";
+import { Deployments } from "./control/Deployments";
+import { Inspector } from "./control/Inspector";
+import { ServiceHeader } from "./control/ServiceHeader";
 import { ServicePanel } from "./control/ServicePanel";
 import { Shell } from "./control/Shell";
 import { StopDialog } from "./control/StopDialog";
@@ -45,8 +47,20 @@ export function ControlPanel({ simulated }: { simulated: boolean }) {
 
   return (
     <Shell mock={state.mode === "mock"} top={top}>
+      {observation && <ServiceHeader service={observation.service} live={state.mode === "live"} />}
       {banner && (
-        <Callout tone={banner.kind === "rate_limited" ? "warn" : "err"} title={banner.message}>
+        <Callout
+          tone={banner.kind === "rate_limited" ? "warn" : "err"}
+          title={banner.message}
+          action={
+            // While rate-limited, an extra read would only be refused; the server resumes on its own.
+            banner.kind !== "rate_limited" && (
+              <Button variant="secondary" busy={client.refreshing} onClick={client.refresh}>
+                Try again
+              </Button>
+            )
+          }
+        >
           {banner.hint && <p>{banner.hint}</p>}
         </Callout>
       )}
@@ -66,22 +80,29 @@ export function ControlPanel({ simulated }: { simulated: boolean }) {
       )}
 
       {view && observation ? (
-        <>
-          <ServicePanel
-            state={state}
-            view={view}
-            sending={sending}
-            refreshing={client.refreshing}
-            act={act}
-            refresh={client.refresh}
-            requestStop={requestStop}
-          />
-          <Details state={state} />
-          <Activity entries={state.audit} simulated={state.mode === "mock"} />
+        <div className={styles.workspace}>
+          <div className={styles.mainCol}>
+            <ServicePanel
+              state={state}
+              view={view}
+              sending={sending}
+              refreshing={client.refreshing}
+              act={act}
+              refresh={client.refresh}
+              requestStop={requestStop}
+            />
+            <Deployments state={state} />
+            <Activity entries={state.audit} simulated={state.mode === "mock"} />
+          </div>
+          <aside className={styles.aside} aria-label="Service details">
+            <Inspector state={state} />
+          </aside>
           <StopDialog
             open={confirmStopId !== null}
             serviceName={observation.service.serviceName}
             deploymentId={confirmStopId ?? ""}
+            deployment={observation.deployments.find((d) => d.id === confirmStopId) ?? null}
+            image={observation.service.image}
             onCancel={() => setConfirmStopId(null)}
             onConfirm={() => {
               const id = confirmStopId;
@@ -89,7 +110,7 @@ export function ControlPanel({ simulated }: { simulated: boolean }) {
               if (id) act({ action: "stop", deploymentId: id });
             }}
           />
-        </>
+        </div>
       ) : (
         <NoData error={state.error} onRetry={client.refresh} />
       )}
@@ -115,23 +136,32 @@ function NoData({ error, onRetry }: { error: ErrorView | null; onRetry: () => vo
   );
 }
 
-/** Same geometry as the loaded panel, so nothing jumps when data arrives. */
+/** Same geometry as the loaded workspace, so nothing jumps when data arrives. */
 function Loading({ offline, simulated }: { offline: boolean; simulated: boolean }) {
   return (
-    <section className={styles.skeleton} aria-busy="true" aria-labelledby="loading-label">
+    <div className={styles.skeleton} aria-busy="true" aria-labelledby="loading-label">
       <div className={styles.skHead}>
-        <span className={styles.sk} style={{ width: 34, height: 34, borderRadius: 8 }} />
-        <span className={styles.sk} style={{ width: 160, height: 14 }} />
+        <span className={styles.sk} style={{ width: 42, height: 42, borderRadius: 10 }} />
+        <span className={styles.skLines}>
+          <span className={styles.sk} style={{ width: 180, height: 16 }} />
+          <span className={styles.sk} style={{ width: 240, height: 11 }} />
+        </span>
       </div>
-      <div className={styles.skBody}>
-        <span className={styles.sk} style={{ width: 92, height: 22, borderRadius: 999 }} />
-        <span className={styles.sk} style={{ width: 220, height: 30 }} />
-        <span className={styles.sk} style={{ width: "min(420px, 100%)", height: 14 }} />
-        <span className={styles.sk} style={{ width: 128, height: 36, marginTop: 6 }} />
-        <p id="loading-label" className={styles.skLabel} role="status">
-          {offline ? "Can't reach this app's server. Retrying…" : simulated ? "Reading the simulated service…" : "Reading the service from Railway…"}
-        </p>
+      <div className={styles.workspace}>
+        <section className={styles.skCard}>
+          <span className={styles.sk} style={{ width: 92, height: 22, borderRadius: 999 }} />
+          <span className={styles.sk} style={{ width: 220, height: 30 }} />
+          <span className={styles.sk} style={{ width: "min(420px, 100%)", height: 14 }} />
+          <p id="loading-label" className={styles.skLabel} role="status">
+            {offline ? "Can't reach this app's server. Retrying…" : simulated ? "Reading the simulated service…" : "Reading the service from Railway…"}
+          </p>
+        </section>
+        <section className={`${styles.skCard} ${styles.aside}`}>
+          <span className={styles.sk} style={{ width: 80, height: 12 }} />
+          <span className={styles.sk} style={{ width: "100%", height: 12 }} />
+          <span className={styles.sk} style={{ width: "70%", height: 12 }} />
+        </section>
       </div>
-    </section>
+    </div>
   );
 }

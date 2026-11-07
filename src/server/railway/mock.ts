@@ -16,11 +16,12 @@ import type { Transport } from "./transport";
  * happy       deploys succeed
  * fail        deploys end FAILED
  * crash       deploys reach SUCCESS, then CRASHED
+ * restarting  deploys stay SUCCESS, but the container starts crash-looping (instance RESTARTING)
  * slow        every phase takes 3x longer
  * lost-start  the first start times out and never reaches "Railway"
  * late-start  the first start times out, but "Railway" applies it 35s later
  */
-export const MOCK_SCENARIOS = ["happy", "fail", "crash", "slow", "lost-start", "late-start"] as const;
+export const MOCK_SCENARIOS = ["happy", "fail", "crash", "restarting", "slow", "lost-start", "late-start"] as const;
 export type MockScenario = (typeof MOCK_SCENARIOS)[number];
 
 const LATE_START_DELAY_MS = 35_000;
@@ -29,7 +30,7 @@ interface MockDeployment {
   id: string;
   createdAt: number;
   removeRequestedAt: number | null;
-  outcome: "success" | "fail" | "crash";
+  outcome: "success" | "fail" | "crash" | "restarting";
 }
 
 export interface MockOptions {
@@ -53,7 +54,7 @@ export class MockRailway {
   constructor(private readonly opts: MockOptions = {}) {
     this.now = opts.now ?? Date.now;
     this.scale = opts.scenario === "slow" ? 3 : 1;
-    this.outcome = opts.scenario === "fail" ? "fail" : opts.scenario === "crash" ? "crash" : "success";
+    this.outcome = opts.scenario === "fail" ? "fail" : opts.scenario === "crash" ? "crash" : opts.scenario === "restarting" ? "restarting" : "success";
     // History: one deployment that ran yesterday and was removed.
     const yesterday = this.now() - 86_400_000;
     this.deployments.push({ id: randomUUID(), createdAt: yesterday, removeRequestedAt: yesterday + 3_600_000, outcome: "success" });
@@ -90,6 +91,14 @@ export class MockRailway {
     return this.deployments.some((d) => this.statusOf(d).status === "SUCCESS");
   }
 
+  /** Container instance statuses, as Railway reports them under `Deployment.instances`. */
+  private instancesOf(d: MockDeployment, status: DeploymentStatus): string[] {
+    if (status === "SUCCESS") return d.outcome === "restarting" && this.now() - d.createdAt >= T.crashAfter * this.scale ? ["RESTARTING"] : ["RUNNING"];
+    if (status === "CRASHED") return ["CRASHED"];
+    if (status === "REMOVING") return ["REMOVING"];
+    return [];
+  }
+
   private snapshot(d: MockDeployment) {
     const { status, at } = this.statusOf(d);
     return {
@@ -98,7 +107,8 @@ export class MockRailway {
       createdAt: new Date(d.createdAt).toISOString(),
       statusUpdatedAt: new Date(at).toISOString(),
       deploymentStopped: false,
-      instances: status === "SUCCESS" ? ["RUNNING"] : status === "CRASHED" ? ["CRASHED"] : status === "REMOVING" ? ["REMOVING"] : [],
+      // Same shape as Railway's schema: `instances { status }`.
+      instances: this.instancesOf(d, status).map((status) => ({ status })),
     };
   }
 

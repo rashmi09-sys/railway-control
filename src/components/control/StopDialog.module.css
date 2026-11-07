@@ -1,5 +1,5 @@
 .dialog {
-  width: min(460px, calc(100vw - 2 * var(--gutter)));
+  width: min(500px, calc(100vw - 2 * var(--gutter)));
   padding: 22px;
   border: 1px solid var(--border-strong);
   border-radius: 12px;
@@ -32,6 +32,35 @@
 }
 .body code {
   color: var(--text);
+}
+.target {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--sunken);
+}
+.targetTop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.targetId {
+  font-size: var(--t-xs);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.targetMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: var(--t-xs);
+  color: var(--text-3);
+}
+.targetMeta code {
+  color: var(--text-2);
 }
 .list {
   margin: 0;

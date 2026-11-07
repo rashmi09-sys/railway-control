@@ -4,7 +4,7 @@ Start and stop one container on Railway through its public GraphQL API, and see 
 
 *An independent take-home for Railway's Senior Full-Stack Engineer (Product) role. Not an official Railway product; no Railway code, assets or branding are used.*
 
-![Running state](docs/screenshots/after/d05-running.png)
+![Running state](docs/screenshots/current/d05-running.png)
 
 <sub>All screenshots are of the real UI in **mock mode**: Railway is simulated, as the banner says. They are not evidence of a live deployment. Live-mode screenshots will replace them once DEPLOY.md Part 8 has been run.</sub>
 
@@ -18,11 +18,11 @@ The interface keeps three things apart: *Railway accepted the request*, *Railway
 
 | | |
 |---|---|
-| ![Deploying: Start unavailable, with the reason](docs/screenshots/after/d04-deploying.png) | ![Confirm stop](docs/screenshots/after/d06-confirm-stop.png) |
-| ![Start not confirmed: owner decision](docs/screenshots/after/d10b-decision.png) | ![Token rejected: last known state, actions blocked](docs/screenshots/after/d11-unauthorized.png) |
-| ![Failed](docs/screenshots/after/d09-failed.png) | ![Phone, running](docs/screenshots/after/m05-running.png) |
+| ![Deploying: progress track, Start unavailable with the reason](docs/screenshots/current/d04-deploying.png) | ![Confirm stop: the exact deployment](docs/screenshots/current/d06-confirm-stop.png) |
+| ![Start not confirmed: owner decision with risk](docs/screenshots/current/d10b-decision.png) | ![Token rejected: last known state, actions blocked, Try again](docs/screenshots/current/d11-unauthorized.png) |
+| ![Restarting: SUCCESS but the container is crash-looping](docs/screenshots/current/d18-restarting.png) | ![Phone, deploying](docs/screenshots/current/m04-deploying.png) |
 
-Every state has its own screenshot in [`docs/screenshots/after/`](docs/screenshots/after), at desktop and phone sizes. The earlier UI is in [`before/`](docs/screenshots/before), and `compare-*.png` puts the two side by side.
+Every state has its own screenshot in [`docs/screenshots/current/`](docs/screenshots/current), at desktop and phone sizes (37). The previous card design is in [`previous/`](docs/screenshots/previous), and `compare-*.png` puts the two side by side. Why each change was made: [docs/UI-DESIGN.md](docs/UI-DESIGN.md).
 
 ## Quick start (local, mock mode)
 
@@ -62,9 +62,9 @@ src/
     railway/   transport.ts · client.ts · operations.ts · mock.ts
   app/         page.tsx · login/ · api/{state,container,session,health}
   components/  ControlPanel · useControlState · presentation (pure UI rules)
-    control/   TopBar · Shell · ServicePanel · Lifecycle · Details · Activity · StopDialog
-    ui/        Button · StatusPill · Callout · CopyId · Time   (design tokens in app/globals.css)
-tests/         140 unit/integration tests     e2e/  9 Playwright tests
+    control/   TopBar · Shell · ServiceHeader · ServicePanel · Lifecycle · Deployments · Activity · Inspector · StopDialog
+    ui/        Button · StatusPill · RawStatus · Section · Callout · CopyId · Time   (design tokens in app/globals.css)
+tests/         152 unit/integration tests     e2e/  9 Playwright tests
 scripts/       check-bundle-secrets.mjs · live-read-check.mjs (read-only live API check)
 schema/        Railway's GraphQL schema (validated against in tests)
 ```
@@ -75,7 +75,7 @@ schema/        Railway's GraphQL schema (validated against in tests)
 |---|---|---|---|
 | Spin **up** a container using the GQL API | `serviceInstanceDeployV2` on a pinned-image service | `operations.ts`, schema-validated in `schema.test.ts`; lifecycle in `controller.test.ts` | ✅ local · ⏳ live |
 | Spin **down** a container using the GQL API | `deploymentRemove` on the active deployment | same | ✅ local · ⏳ live |
-| Has a UI, not just a backend | One-screen control panel, lifecycle timeline, confirm dialog, every state designed | Screenshots above (26 states); 9 Playwright tests | ✅ |
+| Has a UI, not just a backend | A service workspace: state and action, progress track, Railway's deployment list, inspectable activity, details, a confirm dialog naming the exact deployment | Screenshots above (37 states); 9 Playwright tests | ✅ |
 | Deployed on Railway before the interview | Builds with Railway's default builder (Railpack, Node 22.x from `engines`); healthcheck and replica count set in service settings; beginner runbook | `docs/DEPLOY.md` | ⏳ needs your Railway account |
 | Code reviewable in the interview | Small layered app, docs, walkthrough plan | `docs/INTERVIEW-PREP.md` | ✅ |
 
@@ -108,4 +108,4 @@ schema/        Railway's GraphQL schema (validated against in tests)
 
 ## Docs
 
-[Railway research](docs/RAILWAY-RESEARCH.md) · [Engineering requirements](docs/ENGINEERING-REQUIREMENTS.md) · [Architecture](docs/ARCHITECTURE.md) · [Engineering decisions](docs/ENGINEERING-DECISIONS.md) · [Testing](docs/TESTING.md) · [Deploy runbook](docs/DEPLOY.md) · [Interview prep](docs/INTERVIEW-PREP.md)
+[Railway research](docs/RAILWAY-RESEARCH.md) · [Product study](docs/RAILWAY-PRODUCT-STUDY.md) · [UI design](docs/UI-DESIGN.md) · [Engineering requirements](docs/ENGINEERING-REQUIREMENTS.md) · [Architecture](docs/ARCHITECTURE.md) · [Engineering decisions](docs/ENGINEERING-DECISIONS.md) · [Testing](docs/TESTING.md) · [Deploy runbook](docs/DEPLOY.md) · [Interview prep](docs/INTERVIEW-PREP.md)

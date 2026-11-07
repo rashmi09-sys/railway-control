@@ -1,7 +1,8 @@
 .panel {
   --tone: var(--idle);
+  position: relative;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--r-lg);
   background: var(--surface);
   overflow: hidden;
 }
@@ -10,81 +11,33 @@
 .panel[data-tone="warn"] { --tone: var(--warn); }
 .panel[data-tone="err"] { --tone: var(--err); }
 
-/* ── Identity ── */
-.head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--border);
-}
-.icon {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  flex: none;
-  border-radius: 8px;
-  border: 1px solid var(--border-strong);
-  background: var(--raised);
-  color: var(--text-2);
-}
-.identity {
-  min-width: 0;
-  flex: 1;
-}
-.name {
-  font-weight: 600;
-  font-size: var(--t-md);
-  letter-spacing: -0.01em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.decisionNotice {
-  color: var(--text);
-}
-.decisionRisk {
-  color: var(--text);
-}
-.decisionRisk strong {
-  color: var(--warn);
-  font-weight: 600;
-}
-.image {
-  font-family: var(--mono);
-  font-size: var(--t-xs);
-  color: var(--text-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.mockNote {
-  font-size: var(--t-xs);
-  color: var(--text-3);
+/* The state colour, once: a thin rule along the top edge, fading out. */
+.panel::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--tone), color-mix(in srgb, var(--tone) 0%, transparent) 85%);
 }
 
-/* ── Status: the one place on the page that carries colour weight ── */
+/* ── Status beside the action ── */
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px 24px;
+  align-items: start;
+  padding: 20px 20px 0;
+}
 .status {
   display: grid;
-  gap: 10px;
-  padding: 22px 18px 20px;
-  /* A thin line of the state colour along the top edge of the status area */
-  background: linear-gradient(var(--tone), var(--tone)) top left / 100% 2px no-repeat;
+  gap: 8px;
+  min-width: 0;
 }
 .pills {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-.raw {
-  font-size: var(--t-xs);
-  color: var(--text-2);
-  padding: 2px 7px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--sunken);
 }
 .stale {
   font-size: var(--t-xs);
@@ -94,34 +47,58 @@
   font-size: var(--t-xl);
   line-height: 1.15;
   font-weight: 600;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.022em;
 }
 .detail {
   color: var(--text-2);
-  max-width: 64ch;
+  max-width: 62ch;
 }
 .actions {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: 8px;
-  margin-top: 6px;
+  min-width: 152px;
 }
 .lever {
-  min-width: 128px;
+  min-height: 40px;
+  font-size: var(--t-md);
 }
+.refresh {
+  align-self: flex-end;
+}
+
 .reason {
+  padding: 10px 20px 18px;
   font-size: var(--t-sm);
   color: var(--text-2);
-  min-height: 1.5em; /* reserved: the layout doesn't shift as the text changes */
-  max-width: 68ch;
+  min-height: calc(1.5em + 28px); /* reserved: the layout doesn't shift as the text changes */
+  max-width: 76ch;
 }
 .waiting {
   color: var(--text-3);
 }
 
-.section {
-  padding: 18px;
+.inset {
+  padding: 0 20px 18px;
+}
+.decisionNotice,
+.decisionRisk {
+  color: var(--text);
+}
+.decisionRisk strong {
+  color: var(--warn);
+  font-weight: 600;
+}
+.steps {
+  margin: 0;
+  padding-left: 1.3em;
+  display: grid;
+  gap: 4px;
+}
+
+.progress {
+  padding: 16px 20px 18px;
   border-top: 1px solid var(--border);
 }
 
@@ -131,7 +108,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 10px;
-  padding: 12px 18px;
+  padding: 11px 20px;
   border-top: 1px solid var(--border);
   background: var(--sunken);
   font-size: var(--t-sm);
@@ -150,21 +127,35 @@
   font-size: var(--t-xs);
 }
 
-@media (max-width: 560px) {
-  .head {
-    flex-wrap: wrap;
-  }
-  .head > :last-child {
-    flex-basis: 100%;
-  }
-  .status {
-    padding: 18px 16px;
+@media (max-width: 640px) {
+  .top {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 18px 16px 0;
   }
   .headline {
     font-size: 1.5rem;
   }
+  .actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
   .lever {
     flex: 1 1 100%;
     min-height: 44px; /* touch target */
+  }
+  .refresh {
+    align-self: auto;
+  }
+  .reason {
+    padding: 10px 16px 16px;
+  }
+  .inset {
+    padding: 0 16px 16px;
+  }
+  .progress {
+    padding: 14px 16px 16px;
+  }
+  .last {
+    padding: 11px 16px;
   }
 }

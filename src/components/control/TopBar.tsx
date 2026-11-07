@@ -18,7 +18,9 @@ export function TopBar({ service, fresh, signedIn = true }: { service?: TargetSe
           <nav className={styles.crumbs} aria-label="Connected Railway service">
             <span title={`Project ${service.projectId}`}>{service.projectName ?? service.projectId.slice(0, 8)}</span>
             <Sep />
-            <span title={`Environment ${service.environmentId}`}>{service.environmentName ?? service.environmentId.slice(0, 8)}</span>
+            <span className={styles.env} title={`Environment ${service.environmentId}`}>
+              {service.environmentName ?? service.environmentId.slice(0, 8)}
+            </span>
             <Sep />
             <span className={styles.service} title={`Service ${service.serviceId}`}>
               {service.serviceName}

@@ -11,7 +11,8 @@ These are honest answers. Where something isn't proven, I say so, and you should
    - Point to the raw `REMOVED` enum shown next to the human label.
    - Point to the sentence under Start that names the image and says usage is billed.
 3. **Start.**
-   - The pill pulses. The lifecycle fills in with the statuses the app actually observed, and the dashed *Active* step is marked "expected".
+   - The pill pulses. The Progress track fills in, left to right, with the statuses the app actually observed. The dashed *Active* stage is marked "not yet seen".
+   - The Deployments panel shows Railway's own list, with the new row tagged *Started from this app*. Open an Activity row to show its raw fields: "this is how I'd match it to Railway's logs."
    - The button stays where it was but becomes unavailable, and the text underneath says why. "Waiting 12s" counts up.
 4. **Reload mid-deploy.** The page shows the same state, because the state lives on the server.
 5. **Running.** "Railway says SUCCESS. Separately, the public URL answers HTTP 200. Those are two different facts, so the page shows two different badges."

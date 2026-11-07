@@ -200,6 +200,15 @@ Mock mode is labelled on every screen. It is **refused at startup when `RAILWAY_
 
 **Trade-off.** CSS Modules mean about 1,000 lines of CSS across files. Each file still reads top to bottom.
 
+**Workspace pass.** The single card became a workspace:
+- the state and its action side by side;
+- a horizontal progress track;
+- Railway's own deployment list;
+- inspectable activity rows;
+- a sticky details inspector.
+
+Two primitives were added: `Section`, the source-labelled panel frame, and `RawStatus`. The single card was rejected because it put the action four lines below the state and hid Railway's deployment record. A canvas, sidebar and tabs were rejected because there is one service and nothing to navigate. The full rationale per change is in [UI-DESIGN.md](UI-DESIGN.md).
+
 ## 12. Mock mode never claims Railway as its source *(new in the final pass)*
 
 **Problem.** In mock mode, the freshness pill said **Live** in green, the details said "Last read from Railway", and the URL badge said "Responding (HTTP 200)", but no request was ever made. The amber banner said the opposite, so the page contradicted itself.

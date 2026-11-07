@@ -3,6 +3,7 @@ import type { Command, ControlState, PhaseView } from "@/domain/types";
 import { actionReason, isInFlight, lastAction, lever, leverLabel, phaseLabel, phaseTone } from "../presentation";
 import { Button, LinkButton } from "../ui/Button";
 import { Callout } from "../ui/Callout";
+import { RawStatus } from "../ui/RawStatus";
 import { StatusPill } from "../ui/StatusPill";
 import { Elapsed, TimeAgo } from "../ui/Time";
 import { Lifecycle } from "./Lifecycle";
@@ -19,12 +20,12 @@ interface Props {
 }
 
 /**
- * The service: what it is, what Railway says it's doing, the one thing you
- * can do next, and what happened last. Everything here renders server state;
- * nothing is predicted on the client.
+ * The first five seconds: what state the service is in, the one thing you can
+ * do about it (beside the state, not below it), why that action is or isn't
+ * available, and how far the current operation has got. Renders server state
+ * only; nothing here is predicted on the client.
  */
 export function ServicePanel({ state, view, sending, refreshing, act, refresh, requestStop }: Props) {
-  const svc = state.observation!.service;
   const tone = phaseTone(view.phase);
   const kind = lever(view, state.pending);
   const leverState = view[kind];
@@ -32,81 +33,22 @@ export function ServicePanel({ state, view, sending, refreshing, act, refresh, r
   const last = lastAction(state.audit);
   const stations = buildRail(state);
   const live = state.mode === "live";
+  const dashboardUrl = state.observation?.service.dashboardUrl ?? "";
 
   return (
     <section className={styles.panel} data-tone={tone} aria-labelledby="state-headline">
-      <header className={styles.head}>
-        <span className={styles.icon} aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 18 18">
-            <rect x="2.5" y="3" width="13" height="12" rx="2" fill="none" stroke="currentColor" strokeWidth="1.4" />
-            <path d="M2.5 7h13" stroke="currentColor" strokeWidth="1.4" />
-            <circle cx="5" cy="5" r="0.9" fill="currentColor" />
-          </svg>
-        </span>
-        <div className={styles.identity}>
-          <p className={styles.name}>{svc.serviceName}</p>
-          <p className={styles.image}>{svc.image ?? "Not an image source"}</p>
+      <div className={styles.top}>
+        <div className={styles.status}>
+          <div className={styles.pills}>
+            <StatusPill tone={tone} label={phaseLabel(view.phase)} pulse={isInFlight(view.phase)} />
+            {view.focus && <RawStatus status={view.focus.status} testId="raw-status" title={`Railway's status for deployment ${view.focus.id}`} />}
+            {state.stale && <span className={styles.stale}>last known</span>}
+          </div>
+          <h1 id="state-headline" className={styles.headline} aria-live="polite">
+            {view.headline}
+          </h1>
+          <p className={styles.detail}>{view.detail}</p>
         </div>
-        {live ? (
-          <LinkButton href={svc.dashboardUrl} external>
-            Open in Railway
-          </LinkButton>
-        ) : (
-          <span className={styles.mockNote}>No dashboard in mock mode</span>
-        )}
-      </header>
-
-      <div className={styles.status}>
-        <div className={styles.pills}>
-          <StatusPill tone={tone} label={phaseLabel(view.phase)} pulse={isInFlight(view.phase)} />
-          {view.focus && (
-            <code className={styles.raw} data-testid="raw-status" title={`Railway's status for deployment ${view.focus.id}`}>
-              {view.focus.status}
-            </code>
-          )}
-          {state.stale && <span className={styles.stale}>last known</span>}
-        </div>
-        <h1 id="state-headline" className={styles.headline} aria-live="polite">
-          {view.headline}
-        </h1>
-        <p className={styles.detail}>{view.detail}</p>
-
-        {/* With a decision on offer, the notice is part of it: one box, not two. */}
-        {view.notice && !view.acknowledge && <Callout tone="warn" title={view.notice} />}
-
-        {view.acknowledge && (
-          <Callout
-            tone="warn"
-            role="group"
-            title="Keep waiting, or allow actions again?"
-            action={
-              <>
-                {live && (
-                  <LinkButton href={svc.dashboardUrl} external>
-                    Check in Railway
-                  </LinkButton>
-                )}
-                <Button
-                  variant="secondary"
-                  busy={sending === "acknowledge"}
-                  unavailable={sending !== null && sending !== "acknowledge"}
-                  onClick={() => view.acknowledge && act({ action: "acknowledge", operationId: view.acknowledge.operationId })}
-                >
-                  Allow actions again
-                </Button>
-              </>
-            }
-          >
-            {view.notice && <p className={styles.decisionNotice}>{view.notice}</p>}
-            <p>
-              Check this service&rsquo;s deployments in Railway{live ? "" : " (mock mode has no dashboard)"}. If nothing new is there, you can allow
-              actions again. This app keeps watching either way, and anything that turns up later will appear here.
-            </p>
-            <p className={styles.decisionRisk} data-testid="decision-risk">
-              <strong>Risk:</strong> {view.acknowledge.risk}
-            </p>
-          </Callout>
-        )}
 
         <div className={styles.actions}>
           <Button
@@ -132,23 +74,74 @@ export function ServicePanel({ state, view, sending, refreshing, act, refresh, r
               Remove crashed deployment
             </Button>
           )}
-          <Button variant="ghost" busy={refreshing} onClick={refresh}>
+          <Button variant="ghost" busy={refreshing} onClick={refresh} className={styles.refresh}>
+            {!refreshing && (
+              <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            )}
             Refresh
           </Button>
         </div>
-        <p id="action-reason" className={styles.reason}>
-          {reason.text}
-          {reason.waitingSince && (
-            <span className={styles.waiting}>
-              {" "}
-              Waiting <Elapsed since={reason.waitingSince} />.
-            </span>
-          )}
-        </p>
       </div>
 
+      <p id="action-reason" className={styles.reason}>
+        {reason.text}
+        {reason.waitingSince && (
+          <span className={styles.waiting}>
+            {" "}
+            Waiting <Elapsed since={reason.waitingSince} />.
+          </span>
+        )}
+      </p>
+
+      {/* With a decision on offer, the notice is part of it: one box, not two. */}
+      {view.notice && !view.acknowledge && (
+        <div className={styles.inset}>
+          <Callout tone="warn" title={view.notice} />
+        </div>
+      )}
+
+      {view.acknowledge && (
+        <div className={styles.inset}>
+          <Callout
+            tone="warn"
+            role="group"
+            title="Keep waiting, or allow actions again?"
+            action={
+              <>
+                {live && (
+                  <LinkButton href={dashboardUrl} external>
+                    Check in Railway
+                  </LinkButton>
+                )}
+                <Button
+                  variant="secondary"
+                  busy={sending === "acknowledge"}
+                  unavailable={sending !== null && sending !== "acknowledge"}
+                  onClick={() => view.acknowledge && act({ action: "acknowledge", operationId: view.acknowledge.operationId })}
+                >
+                  Allow actions again
+                </Button>
+              </>
+            }
+          >
+            {view.notice && <p className={styles.decisionNotice}>{view.notice}</p>}
+            <ol className={styles.steps}>
+              <li>
+                Check this service&rsquo;s deployments in Railway{live ? "" : " (mock mode has no dashboard)"}, or the Deployments list on this page.
+              </li>
+              <li>If nothing new is there, allow actions again. This app keeps watching either way, and anything that turns up later appears here.</li>
+            </ol>
+            <p className={styles.decisionRisk} data-testid="decision-risk">
+              <strong>Risk:</strong> {view.acknowledge.risk}
+            </p>
+          </Callout>
+        </div>
+      )}
+
       {stations.length >= 2 && (
-        <div className={styles.section}>
+        <div className={styles.progress}>
           <Lifecycle stations={stations} deploymentId={view.focus?.id ?? null} />
         </div>
       )}

@@ -54,10 +54,11 @@
   --t-xl: 1.75rem;
 
   --r-sm: 6px;
-  --r-md: 10px;
+  --r-md: 8px;
+  --r-lg: 12px;
   --space: 8px;
   --gutter: 16px;
-  --content: 880px;
+  --content: 1180px;
 }
 
 *,
