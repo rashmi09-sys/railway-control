@@ -29,6 +29,7 @@ export const STATE_QUERY = /* GraphQL */ `
     createdAt
     statusUpdatedAt
     deploymentStopped
+    instances { status }
   }
 `;
 

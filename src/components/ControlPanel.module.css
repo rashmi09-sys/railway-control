@@ -1,0 +1,61 @@
+.empty {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  padding: 28px 22px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  background-image: linear-gradient(var(--err), var(--err));
+  background-size: 100% 2px;
+  background-repeat: no-repeat;
+}
+.emptyTitle {
+  font-size: var(--t-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.emptyText {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.emptyHint {
+  color: var(--text-2);
+  font-size: var(--t-sm);
+  margin-bottom: 6px;
+}
+
+.skeleton {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.skHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.skBody {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  padding: 22px 18px 20px;
+}
+.sk {
+  display: block;
+  border-radius: 4px;
+  background: var(--raised);
+  animation: breathe 1.6s ease-in-out infinite;
+}
+.skLabel {
+  color: var(--text-2);
+  font-size: var(--t-sm);
+}
+@keyframes breathe {
+  50% {
+    opacity: 0.5;
+  }
+}

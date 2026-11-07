@@ -1,0 +1,44 @@
+.callout {
+  --c: var(--warn);
+  --bg: var(--warn-soft);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
+  border-radius: var(--r-md);
+  background: var(--bg);
+}
+.err { --c: var(--err); --bg: var(--err-soft); }
+.warn { --c: var(--warn); --bg: var(--warn-soft); }
+.pending { --c: var(--pending); --bg: var(--pending-soft); }
+
+.body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+.title {
+  font-weight: 600;
+  color: var(--text);
+}
+/* A callout that is just one sentence reads as text, not a heading. */
+.callout[data-sentence] .title {
+  font-weight: 450;
+}
+.text {
+  color: var(--text-2);
+  font-size: var(--t-sm);
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}

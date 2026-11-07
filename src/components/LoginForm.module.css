@@ -1,0 +1,34 @@
+.form {
+  display: grid;
+  gap: 8px;
+}
+.label {
+  font-size: var(--t-sm);
+  font-weight: 500;
+  color: var(--text-2);
+}
+.input {
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-control);
+  background: var(--sunken);
+  color: var(--text);
+  font: inherit;
+}
+.input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+  border-color: transparent;
+}
+.input[aria-invalid="true"] {
+  border-color: var(--err);
+}
+.error {
+  color: var(--err);
+  font-size: var(--t-sm);
+}
+.submit {
+  margin-top: 8px;
+  min-height: 40px;
+}

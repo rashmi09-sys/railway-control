@@ -98,6 +98,7 @@ export class MockRailway {
       createdAt: new Date(d.createdAt).toISOString(),
       statusUpdatedAt: new Date(at).toISOString(),
       deploymentStopped: false,
+      instances: status === "SUCCESS" ? ["RUNNING"] : status === "CRASHED" ? ["CRASHED"] : status === "REMOVING" ? ["REMOVING"] : [],
     };
   }
 

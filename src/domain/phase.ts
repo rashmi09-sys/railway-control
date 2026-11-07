@@ -13,6 +13,9 @@ import type {
  * is offered the choice to stop waiting. These only decide when to ask a
  * human; none of them is ever treated as proof that a request failed.
  */
+/** Instance statuses that mean the container isn't serving, even though the deployment is Active. */
+const UNHEALTHY_INSTANCE: ReadonlySet<string> = new Set(["RESTARTING", "CRASHED", "EXITED"]);
+
 export const DECISION_AFTER_MS = {
   /** No clear answer to the write, and nothing new visible in Railway. */
   unconfirmed: 20_000,
@@ -113,8 +116,19 @@ export function derivePhase(obs: Observation, pending: PendingOperation | null, 
   }
   if (inFlight) return starting(inFlight, serving, "A deployment is in progress");
 
-  // 6. Running. A newer failed attempt does not take the old one down.
+  // 6. Active. Railway's deployment status is SUCCESS, but if a container
+  //    instance reports trouble, don't call it healthy.
   if (serving) {
+    const troubled = serving.instances.find((s) => UNHEALTHY_INSTANCE.has(s));
+    if (troubled) {
+      return view("restarting", {
+        headline: "Restarting",
+        detail: `Railway reports this deployment Active, but its container instance is ${troubled}. The restart policy may bring it back; if it keeps happening, check the deploy logs in Railway.`,
+        focus: serving,
+        stopTarget: serving.id,
+      });
+    }
+    // A newer failed attempt does not take the old one down.
     const newerFailure = newest && newest.id !== serving.id && (newest.status === "FAILED" || newest.status === "CRASHED");
     return view("running", {
       headline: "Running",
@@ -194,6 +208,7 @@ const PRIMARY: Record<Phase, "start" | "stop" | null> = {
   failed: "start",
   crashed: "start",
   running: "stop",
+  restarting: "stop",
   sleeping: "stop",
   starting: null,
   stopping: null,

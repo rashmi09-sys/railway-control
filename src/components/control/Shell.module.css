@@ -1,0 +1,38 @@
+.page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+.mock {
+  padding: 7px var(--gutter);
+  text-align: center;
+  font-size: var(--t-xs);
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-bottom: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
+}
+.mock strong {
+  font-weight: 600;
+}
+.main {
+  width: 100%;
+  max-width: calc(var(--content) + 2 * var(--gutter));
+  margin: 0 auto;
+  padding: 28px var(--gutter) 40px;
+  display: grid;
+  align-content: start;
+  gap: 20px;
+  flex: 1;
+}
+.narrow {
+  max-width: calc(400px + 2 * var(--gutter));
+  padding-top: 12vh;
+}
+.footer {
+  width: 100%;
+  max-width: calc(var(--content) + 2 * var(--gutter));
+  margin: 0 auto;
+  padding: 20px var(--gutter) 28px;
+  font-size: var(--t-xs);
+  color: var(--text-3);
+}

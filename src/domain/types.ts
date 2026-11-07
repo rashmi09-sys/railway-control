@@ -8,6 +8,12 @@ export interface DeploymentSnapshot {
   statusUpdatedAt: string | null;
   /** Railway's `deploymentStopped` flag (set by `deploymentStop`, which this app does not use). */
   stopped: boolean;
+  /**
+   * Container-level statuses Railway reports for this deployment's instances
+   * (`DeploymentInstanceStatus`: RUNNING, RESTARTING, CRASHED, EXITED, …). Kept as
+   * raw strings: secondary information that must not fail the whole read.
+   */
+  instances: string[];
 }
 
 export interface TargetService {
@@ -52,6 +58,8 @@ export type Phase =
   | "stopped"
   | "starting"
   | "running"
+  /** Railway reports the deployment Active, but a container instance is restarting, crashed or exited. */
+  | "restarting"
   | "stopping"
   | "failed"
   | "crashed"
@@ -96,6 +104,10 @@ export type Reachability =
   | { state: "reachable" | "unreachable"; url: string; checkedAt: string; httpStatus: number | null };
 
 export type ErrorKind =
+  /** The request was valid but the current state doesn't allow it (HTTP 409). Not a Railway error. */
+  | "conflict"
+  /** The browser sent something this server won't accept (400/413/415). Not a Railway error. */
+  | "invalid_request"
   | "unauthorized"
   | "forbidden"
   | "rate_limited"
@@ -120,6 +132,8 @@ export interface AuditEntry {
   action: ActionKind | "reconcile";
   outcome: AuditOutcome;
   deploymentId?: string;
+  /** For `observed` entries: the Railway status that settled the action. */
+  status?: DeploymentStatus;
   detail: string;
 }
 

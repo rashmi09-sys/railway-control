@@ -1,5 +1,8 @@
 import { redirect } from "next/navigation";
 import { ControlPanel } from "@/components/ControlPanel";
+import { Shell } from "@/components/control/Shell";
+import { TopBar } from "@/components/control/TopBar";
+import { Callout } from "@/components/ui/Callout";
 import { ConfigError, loadAuthConfig } from "@/server/config";
 import { isSignedIn } from "@/server/http";
 import { getRuntime } from "@/server/runtime";
@@ -7,35 +10,45 @@ import { getRuntime } from "@/server/runtime";
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  const problem = configProblem();
-  if (problem) return <ConfigProblem message={problem} />;
+  if (configProblem()) return <ConfigProblem />;
   if (!(await isSignedIn())) redirect("/login");
   return <ControlPanel />;
 }
 
-function configProblem(): string | null {
+/**
+ * The specific problem goes to the server log (the owner reads it in Railway),
+ * not to the page: anyone can load this page before signing in.
+ */
+function configProblem(): boolean {
   try {
     loadAuthConfig();
   } catch (err) {
-    if (err instanceof ConfigError) return err.message;
+    if (err instanceof ConfigError) {
+      logOnce(err.message);
+      return true;
+    }
     throw err;
   }
-  const rt = getRuntime();
-  return "configError" in rt ? rt.configError : null;
+  return "configError" in getRuntime(); // runtime.ts already logged the detail
 }
 
-function ConfigProblem({ message }: { message: string }) {
+const logged = globalThis as { __rcConfigLogged?: Set<string> };
+function logOnce(message: string) {
+  logged.__rcConfigLogged ??= new Set();
+  if (logged.__rcConfigLogged.has(message)) return;
+  logged.__rcConfigLogged.add(message);
+  console.error(`[railway-control] configuration error: ${message}`);
+}
+
+function ConfigProblem() {
   return (
-    <div className="shell">
-      <main className="panel" id="main">
-        <section className="empty">
-          <h1 className="state__headline">This app isn&rsquo;t configured yet</h1>
-          <p className="state__detail">{message}</p>
-          <p className="state__detail">
-            Set the variables listed in <code>.env.example</code>, then restart or redeploy.
-          </p>
-        </section>
-      </main>
-    </div>
+    <Shell top={<TopBar signedIn={false} />} narrow>
+      <Callout tone="err" title="This app isn't configured yet">
+        <p>A required setting is missing or invalid. The server log names it; it never appears on this page, because anyone can load it.</p>
+        <p>
+          Compare the service&rsquo;s variables with <code>.env.example</code>, then redeploy.
+        </p>
+      </Callout>
+    </Shell>
   );
 }

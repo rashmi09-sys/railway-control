@@ -336,6 +336,7 @@ describe("reads", () => {
     expect(limited).toMatchObject({ stale: true, error: { kind: "rate_limited" } });
     expect(limited.rateLimitedUntil).not.toBeNull();
     expect(limited.nextPollMs).toBeGreaterThanOrEqual(29_000);
+    expect(limited.view).toMatchObject({ start: { enabled: false, reason: "Paused until Railway's rate limit resets" }, stop: { enabled: false }, acknowledge: null });
 
     const calls = h.calls.length;
     h.advance(10_000);
@@ -369,6 +370,44 @@ describe("reads", () => {
     withHeaders();
     expect((await h.controller.start()).nextPollMs).toBe(transitioning);
     expect(h.logs.find((l) => l.evt === "rate_limit_headers")).toMatchObject({ limit: limit ? Number(limit) : null });
+  });
+
+  it("while reads fail, the server stops offering Start/Stop (they would be refused)", async () => {
+    const h = harness();
+    expect((await h.read()).view?.start.enabled).toBe(true);
+    h.fault("ControlState", async () => respond(200, { data: null, errors: [{ message: "Not Authorized" }] }));
+    const s = await h.read();
+    expect(s.view).toMatchObject({ start: { enabled: false, reason: "Waiting for a successful read from Railway" }, stop: { enabled: false }, acknowledge: null });
+    // …and comes back as soon as a read succeeds.
+    expect((await h.read()).view?.start.enabled).toBe(true);
+  });
+
+  it("refusals that are about state, not Railway, use the `conflict` category", async () => {
+    const h = harness();
+    await h.controller.start();
+    const err = await refused(h.controller.start());
+    expect(err.status).toBe(409);
+    expect(err.view.kind).toBe("conflict");
+  });
+
+  it("project/environment names are retried after a transient failure, not given up on", async () => {
+    const h = harness();
+    h.fault("ControlNames", async () => Promise.reject(new TypeError("fetch failed")));
+    const first = await h.read();
+    expect(first.observation?.service.projectName).toBeNull();
+    h.advance(5000);
+    const second = await h.read();
+    expect(second.observation?.service.projectName).toBe("control-sandbox");
+    expect(h.count("ControlNames")).toBe(2);
+  });
+
+  it("names are not re-requested after a definite GraphQL refusal", async () => {
+    const h = harness();
+    h.fault("ControlNames", async () => respond(200, { data: null, errors: [{ message: "Project not found" }] }));
+    await h.read();
+    h.advance(5000);
+    await h.read();
+    expect(h.count("ControlNames")).toBe(1);
   });
 
   it("expired token: shows an unauthorized error with a fix, keeps last known state as stale", async () => {

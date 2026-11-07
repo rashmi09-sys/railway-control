@@ -11,6 +11,8 @@ async function signIn(page: Page) {
 }
 
 const headline = (page: Page) => page.locator("#state-headline");
+const startBtn = (page: Page) => page.getByRole("button", { name: "Start", exact: true });
+const stopBtn = (page: Page) => page.getByRole("button", { name: "Stop", exact: true });
 
 test.describe.serial("Railway Control in mock mode", () => {
   test("is not usable without signing in", async ({ page, request }) => {
@@ -43,14 +45,14 @@ test.describe.serial("Railway Control in mock mode", () => {
     await expect(headline(page)).toHaveText("Stopped");
 
     // Double-click: one request.
-    await page.getByRole("button", { name: "Start container" }).dblclick();
+    await startBtn(page).dblclick();
     await expect(headline(page)).toHaveText(/Requested|Initializing|Deploying/);
-    const start = page.getByRole("button", { name: /Start container|Sending start/ });
+    const start = page.getByRole("button", { name: /^(Start|Starting…)$/ });
     await expect(start).toBeDisabled();
     expect(writes).toHaveLength(1);
 
     // Unavailable, but still reachable by keyboard and explained to assistive tech.
-    const lever = page.getByRole("button", { name: "Start container" });
+    const lever = startBtn(page);
     await expect(lever).toHaveAttribute("aria-disabled", "true");
     await expect(lever).toHaveAccessibleDescription(/start is in progress.*Railway reports a settled state/i);
     await lever.focus();
@@ -62,36 +64,36 @@ test.describe.serial("Railway Control in mock mode", () => {
     // Reload mid-start: still starting, still disabled.
     await page.reload();
     await expect(headline(page)).toHaveText(/Initializing|Deploying/);
-    await expect(page.getByRole("button", { name: "Start container" })).toBeDisabled();
+    await expect(startBtn(page)).toBeDisabled();
     await expect(page.getByRole("list", { name: /Observed lifecycle/ })).toContainText("expected");
 
     await expect(headline(page)).toHaveText("Running", { timeout: 15_000 });
-    await expect(page.locator(".state__raw")).toHaveText("SUCCESS");
+    await expect(page.getByTestId("raw-status")).toHaveText("SUCCESS");
     await expect(page.getByText(/Responding \(HTTP 200\)/)).toBeVisible();
 
     // Stop needs confirmation; Escape cancels and sends nothing.
-    await page.getByRole("button", { name: "Stop container" }).click();
+    await stopBtn(page).click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText("Nothing is deleted");
+    await expect(dialog).toContainText("Kept: the service");
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     expect(writes).toHaveLength(1);
 
-    await page.getByRole("button", { name: "Stop container" }).click();
+    await stopBtn(page).click();
     await dialog.getByRole("button", { name: "Stop container" }).click();
     await expect(headline(page)).toHaveText(/Stop requested|Removing deployment/);
     await expect(headline(page)).toHaveText("Stopped", { timeout: 15_000 });
-    await expect(page.locator(".state__raw")).toHaveText("REMOVED");
+    await expect(page.getByTestId("raw-status")).toHaveText("REMOVED");
     expect(JSON.parse(writes[1]!)).toMatchObject({ action: "stop" });
 
     // And back again, from the keyboard.
-    await page.getByRole("button", { name: "Start container" }).focus();
+    await startBtn(page).focus();
     await page.keyboard.press("Enter");
     await expect(headline(page)).toHaveText("Running", { timeout: 15_000 });
     expect(writes).toHaveLength(3);
 
     // Leave the simulated container stopped.
-    await page.getByRole("button", { name: "Stop container" }).click();
+    await stopBtn(page).click();
     await page.getByRole("dialog").getByRole("button", { name: "Stop container" }).click();
     await expect(headline(page)).toHaveText("Stopped", { timeout: 15_000 });
 
@@ -105,19 +107,69 @@ test.describe.serial("Railway Control in mock mode", () => {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 
-  test("reduced motion stops the in-progress spinner", async ({ browser }) => {
+  test("reduced motion stops the in-progress pulse", async ({ browser }) => {
     const ctx = await browser.newContext({ reducedMotion: "reduce" });
     const page = await ctx.newPage();
     await signIn(page);
-    await page.getByRole("button", { name: "Start container" }).click();
-    const spinner = page.locator(".glyph__spin");
-    await expect(spinner).toBeVisible();
-    expect(await spinner.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
+    await startBtn(page).click();
+    const dot = page.locator("[data-pulse]").first();
+    await expect(dot).toBeAttached();
+    expect(await dot.evaluate((el) => getComputedStyle(el, "::after").animationName)).toBe("none");
     await expect(headline(page)).toHaveText("Running", { timeout: 15_000 });
-    await page.getByRole("button", { name: "Stop container" }).click();
+    await stopBtn(page).click();
     await page.getByRole("dialog").getByRole("button", { name: "Stop container" }).click();
     await expect(headline(page)).toHaveText("Stopped", { timeout: 15_000 });
     await ctx.close();
+  });
+
+  test("the pulse animates when motion is allowed (so the check above is meaningful)", async ({ page }) => {
+    await signIn(page);
+    await startBtn(page).click();
+    const dot = page.locator("[data-pulse]").first();
+    await expect(dot).toBeAttached();
+    expect(await dot.evaluate((el) => getComputedStyle(el, "::after").animationName)).not.toBe("none");
+    await expect(headline(page)).toHaveText("Running", { timeout: 15_000 });
+    await stopBtn(page).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Stop container" }).click();
+    await expect(headline(page)).toHaveText("Stopped", { timeout: 15_000 });
+  });
+
+  test("keyboard: skip link first, and a visible focus ring on the lever", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/"); // a fresh load: focus starts at the top of the document
+    await expect(headline(page)).toBeVisible();
+    await page.keyboard.press("Tab");
+    const skip = page.getByRole("link", { name: /skip/i });
+    await expect(skip).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("main#main")).toBeAttached();
+    await startBtn(page).focus();
+    const outline = await startBtn(page).evaluate((el) => getComputedStyle(el).outlineStyle);
+    expect(outline).not.toBe("none");
+  });
+
+  test("security headers and strict API input handling", async ({ page, request }) => {
+    const res = await request.get("/login");
+    const csp = res.headers()["content-security-policy"] ?? "";
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("connect-src 'self'");
+    expect(res.headers()["x-frame-options"]).toBe("DENY");
+    expect(res.headers()["x-content-type-options"]).toBe("nosniff");
+
+    await signIn(page);
+    const api = page.request;
+    const origin = { origin: "http://localhost:3200" };
+    expect((await api.get("/api/container")).status()).toBe(405);
+    const notJson = await api.post("/api/container", { data: "action=start", headers: { ...origin, "content-type": "application/x-www-form-urlencoded" } });
+    expect(notJson.status()).toBe(415);
+    const tooBig = await api.post("/api/container", { data: { action: "start", pad: "x".repeat(4096) }, headers: origin });
+    expect(tooBig.status()).toBe(413);
+    const bad = await api.post("/api/container", { data: { action: "explode" }, headers: origin });
+    expect(bad.status()).toBe(400);
+    expect((await bad.json()).error.kind).toBe("invalid_request");
+    // None of this reached Railway: the simulated service is still stopped.
+    await page.reload();
+    await expect(headline(page)).toHaveText("Stopped");
   });
 });
 
@@ -129,19 +181,19 @@ test.describe("an unconfirmed start (simulated timeout that never reaches Railwa
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(headline(page)).toHaveText("Stopped");
 
-    await page.getByRole("button", { name: "Start container" }).click();
+    await startBtn(page).click();
     await expect(headline(page)).toHaveText("Confirming with Railway");
-    await expect(page.getByRole("button", { name: "Start container" })).toBeDisabled();
+    await expect(startBtn(page)).toBeDisabled();
     await expect(page.getByRole("button", { name: "Allow actions again" })).toHaveCount(0);
-    await expect(page.locator(".state__raw")).toHaveCount(0); // no old deployment shown as if it were this one
+    await expect(page.getByTestId("raw-status")).toHaveCount(0); // no old deployment shown as if it were this one
 
     await expect(headline(page)).toHaveText("Start not confirmed", { timeout: 30_000 });
     await expect(page.getByText(/doesn't prove the start failed/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Start container" })).toBeDisabled(); // time alone changes nothing
+    await expect(startBtn(page)).toBeDisabled(); // time alone changes nothing
 
     await page.getByRole("button", { name: "Allow actions again" }).click();
     await expect(headline(page)).toHaveText("Stopped");
-    await expect(page.getByRole("button", { name: "Start container" })).toBeEnabled();
-    await expect(page.locator(".log__row").first()).toContainText("Owner decision");
+    await expect(startBtn(page)).toBeEnabled();
+    await expect(page.getByRole("list", { name: "Activity" }).getByRole("listitem").first()).toContainText("Owner decision");
   });
 });

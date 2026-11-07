@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseCommand } from "@/server/command";
-import { createSessionToken, LoginThrottle, passphraseMatches, SESSION_COOKIE, SESSION_TTL_MS, verifySessionToken } from "@/server/session";
+import { SESSION_COOKIE } from "@/server/http";
+import { createSessionToken, LoginThrottle, passphraseMatches, SESSION_TTL_MS, verifySessionToken } from "@/server/session";
 
 const SECRET = "test-session-secret-0123456789abcdefghijkl";
 const PASS = "correct horse battery staple";
@@ -67,6 +68,25 @@ describe("mutation route is protected", () => {
     expect((await container.POST(post("/api/container", body))).status).toBe(400);
   });
 
+  it("415 unless the body is declared as JSON (forces a CORS preflight for cross-site callers)", async () => {
+    signIn();
+    const res = await container.POST(post("/api/container", { action: "start" }, { origin: "http://app.test", "content-type": "text/plain" }));
+    expect(res.status).toBe(415);
+  });
+
+  it("413 for an oversized body, whether declared or streamed", async () => {
+    signIn();
+    const big = { action: "start", pad: "x".repeat(5000) };
+    expect((await container.POST(post("/api/container", big))).status).toBe(413);
+    const streamed = new Request("http://app.test/api/container", {
+      method: "POST",
+      headers: { host: "app.test", origin: "http://app.test", "content-type": "application/json" },
+      body: new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(JSON.stringify(big))); c.close(); } }),
+      duplex: "half",
+    } as RequestInit & { duplex: "half" });
+    expect((await container.POST(streamed)).status).toBe(413);
+  });
+
   it("signed-in, same-origin start succeeds (mock mode)", async () => {
     signIn();
     const res = await container.POST(post("/api/container", { action: "start" }));
@@ -98,6 +118,32 @@ describe("login", () => {
     expect(cookie).toMatch(/SameSite=Strict/);
   });
 
+  it("sign-out ends every session, including a copied cookie", async () => {
+    const copied = createSessionToken(SECRET, Date.now() - 1000);
+    jar.set(SESSION_COOKIE, copied);
+    expect((await state.GET(new Request("http://app.test/api/state"))).status).toBe(200);
+    const out = await session.DELETE(new Request("http://app.test/api/session", { method: "DELETE", headers: { host: "app.test", origin: "http://app.test" } }));
+    expect(out.status).toBe(200);
+    expect((await state.GET(new Request("http://app.test/api/state"))).status).toBe(401);
+    // Signing in again afterwards works.
+    const res = await session.POST(post("/api/session", { passphrase: PASS }));
+    expect(res.status).toBe(200);
+    jar.set(SESSION_COOKIE, (res.headers.get("set-cookie") ?? "").split(";")[0]!.split("=").slice(1).join("="));
+    expect((await state.GET(new Request("http://app.test/api/state"))).status).toBe(200);
+  });
+
+  it("a stranger's failed guesses don't lock the owner out (per-client buckets behind Railway's edge)", async () => {
+    vi.stubEnv("RAILWAY_ENVIRONMENT_ID", "app-env");
+    try {
+      const from = (ip: string, passphrase: string) => post("/api/session", { passphrase }, { origin: "http://app.test", "x-real-ip": ip });
+      for (let i = 0; i < 10; i++) await session.POST(from("203.0.113.9", `wrong-${i}`));
+      expect((await session.POST(from("203.0.113.9", PASS))).status).toBe(429);
+      expect((await session.POST(from("198.51.100.4", PASS))).status).toBe(200);
+    } finally {
+      vi.stubEnv("RAILWAY_ENVIRONMENT_ID", "");
+    }
+  });
+
   it("401 on the wrong passphrase; 403 cross-origin", async () => {
     expect((await session.POST(post("/api/session", { passphrase: "nope" }))).status).toBe(401);
     expect((await session.POST(post("/api/session", { passphrase: PASS }, { origin: "https://evil.example" }))).status).toBe(403);
@@ -119,16 +165,35 @@ describe("session primitives", () => {
     expect(passphraseMatches("x", PASS)).toBe(false);
   });
 
-  it("throttles after 10 failures in the window", () => {
-    const t = new LoginThrottle(10, 60_000);
-    for (let i = 0; i < 10; i++) t.fail(0);
-    expect(t.blocked(1)).toBe(true);
-    expect(t.blocked(60_001)).toBe(false);
+  it("throttle: per-client limit, global ceiling, window expiry, success clears the client", () => {
+    const t = new LoginThrottle(3, 5, 60_000);
+    for (let i = 0; i < 3; i++) t.fail("a", 0);
+    expect(t.blocked("a", 1)).toBe(true);
+    expect(t.blocked("b", 1)).toBe(false);
+    t.fail("b", 1);
+    t.fail("c", 1);
+    expect(t.blocked("d", 2)).toBe(true); // 5 failures in total → global ceiling
+    expect(t.blocked("a", 60_002)).toBe(false); // window passed
+    t.fail("e", 70_000);
+    t.succeed("e");
+    expect(t.blocked("e", 70_001)).toBe(false);
+  });
+
+  it("throttle memory is bounded even with many distinct clients", () => {
+    const t = new LoginThrottle(10, 1e9, 60_000, 100);
+    for (let i = 0; i < 1000; i++) t.fail(`ip-${i}`, 0);
+    expect((t as unknown as { perClient: Map<string, number[]> }).perClient.size).toBe(100);
+  });
+
+  it("revocation: tokens issued before notBefore are rejected", () => {
+    const t = createSessionToken(SECRET, 1000);
+    expect(verifySessionToken(t, SECRET, 2000, 999)).toBe(true);
+    expect(verifySessionToken(t, SECRET, 2000, 1001)).toBe(false);
   });
 });
 
 describe("parseCommand", () => {
-  it("accepts exactly the two supported shapes", () => {
+  it("accepts exactly the three supported shapes", () => {
     expect(parseCommand({ action: "start" })).toEqual({ action: "start" });
     const id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
     expect(parseCommand({ action: "stop", deploymentId: id })).toEqual({ action: "stop", deploymentId: id });
@@ -136,5 +201,22 @@ describe("parseCommand", () => {
     expect(parseCommand({ action: "acknowledge", operationId: id })).toEqual({ action: "acknowledge", operationId: id });
     expect(parseCommand({ action: "acknowledge" })).toBeNull();
     expect(parseCommand({ action: "acknowledge", operationId: "x", extra: 1 })).toBeNull();
+  });
+});
+
+describe("misconfiguration is not disclosed to the browser", () => {
+  it("sign-in answers 503 with a generic message; the server log names the problem", async () => {
+    vi.stubEnv("SESSION_SECRET", "short");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await session.POST(post("/api/session", { passphrase: PASS }));
+      expect(res.status).toBe(503);
+      const text = JSON.stringify(await res.json());
+      expect(text).not.toMatch(/SESSION_SECRET|OWNER_PASSPHRASE|short/);
+      expect(log.mock.calls.flat().join(" ")).toMatch(/SESSION_SECRET/);
+    } finally {
+      log.mockRestore();
+      vi.stubEnv("SESSION_SECRET", SECRET);
+    }
   });
 });

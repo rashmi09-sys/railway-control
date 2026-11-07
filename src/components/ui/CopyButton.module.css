@@ -1,0 +1,30 @@
+.wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.id {
+  font-size: var(--t-sm);
+  color: var(--text);
+}
+.copy {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.copy:hover {
+  color: var(--text);
+  background: var(--raised);
+}
+.feedback {
+  font-size: var(--t-xs);
+  color: var(--text-3);
+  min-width: 0;
+}

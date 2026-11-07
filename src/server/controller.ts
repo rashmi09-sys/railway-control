@@ -6,9 +6,11 @@ import type {
   ActionKind,
   AuditEntry,
   ControlState,
+  ErrorKind,
   ErrorView,
   Observation,
   PendingOperation,
+  PhaseView,
   Reachability,
   TimelineEntry,
 } from "@/domain/types";
@@ -180,6 +182,11 @@ export class ContainerController {
     }
   }
 
+  /**
+   * Project and environment names, for the header. Fetched until it succeeds
+   * or Railway gives a definite answer: a transient failure (timeout, network,
+   * 5xx) is retried on the next read rather than leaving IDs on screen forever.
+   */
   private async loadNamesOnce(): Promise<void> {
     if (this.names) return;
     try {
@@ -192,7 +199,11 @@ export class ContainerController {
     } catch (err) {
       // Names are cosmetic. Rate limits and auth failures still matter: rethrow those.
       if (err instanceof RailwayApiError && (err.kind === "rate_limited" || err.kind === "unauthorized")) throw err;
-      this.names = { projectName: null, environmentName: null };
+      // A definite "no" (e.g. the token can't read the project): stop asking.
+      // Anything transient: leave unset so the next read tries again.
+      if (err instanceof RailwayApiError && !err.ambiguous && err.kind !== "network" && err.kind !== "timeout") {
+        this.names = { projectName: null, environmentName: null };
+      }
     }
   }
 
@@ -237,7 +248,7 @@ export class ContainerController {
       const targetId = view.stop.targetId;
       if (targetId !== expectedDeploymentId) {
         throw new ActionRefused(409, {
-          kind: "graphql",
+          kind: "conflict",
           message: "The running deployment changed after you confirmed.",
           hint: "Review the current state and confirm again.",
         });
@@ -264,7 +275,7 @@ export class ContainerController {
     ) => Promise<{ op: PendingOperation; knownIds: ReadonlySet<string>; err?: RailwayApiError }>,
   ): Promise<ControlState> {
     if (this.writeLocked) {
-      throw new ActionRefused(409, { kind: "graphql", message: "Another action is being sent.", hint: "Wait for it to finish." });
+      throw new ActionRefused(409, { kind: "conflict", message: "Another action is being sent.", hint: "Wait for it to finish." });
     }
     if (this.now() < this.rateLimitedUntilMs) {
       throw new ActionRefused(429, rateLimitedView(this.rateLimitedUntilMs));
@@ -282,7 +293,7 @@ export class ContainerController {
       const view = derivePhase(obs, this.pending?.op ?? null, this.now());
       const availability = view[kind];
       if (!availability.enabled) {
-        throw new ActionRefused(409, { kind: "graphql", message: availability.reason ?? "Not allowed right now.", hint: "The view has been refreshed." });
+        throw new ActionRefused(409, { kind: "conflict", message: availability.reason ?? "Not allowed right now.", hint: "The view has been refreshed." });
       }
 
       this.record({ action: kind, outcome: "attempted", detail: `Sent ${kind === "start" ? "serviceInstanceDeployV2" : "deploymentRemove"}` });
@@ -335,7 +346,7 @@ export class ContainerController {
    */
   async acknowledge(operationId: string): Promise<ControlState> {
     if (this.writeLocked) {
-      throw new ActionRefused(409, { kind: "graphql", message: "Another action is being sent.", hint: "Wait for it to finish." });
+      throw new ActionRefused(409, { kind: "conflict", message: "Another action is being sent.", hint: "Wait for it to finish." });
     }
     this.writeLocked = true;
     try {
@@ -343,14 +354,14 @@ export class ContainerController {
       await this.refresh();
       const p = this.pending;
       if (!p || p.op.id !== operationId) {
-        throw new ActionRefused(409, { kind: "graphql", message: "That request has already been resolved.", hint: "The view has been refreshed." });
+        throw new ActionRefused(409, { kind: "conflict", message: "That request has already been resolved.", hint: "The view has been refreshed." });
       }
       if (!this.observation || this.lastError) {
         throw new ActionRefused(503, this.lastError ?? { kind: "network", message: "Railway state is unknown.", hint: "Refresh and try again." });
       }
       const view = derivePhase(this.observation, p.op, this.now());
       if (view.acknowledge?.operationId !== operationId) {
-        throw new ActionRefused(409, { kind: "graphql", message: "Railway now shows progress on this request.", hint: "The view has been refreshed." });
+        throw new ActionRefused(409, { kind: "conflict", message: "Railway now shows progress on this request.", hint: "The view has been refreshed." });
       }
 
       const { op } = p;
@@ -407,11 +418,11 @@ export class ContainerController {
     if (op.kind === "start") {
       if (target && !isInProgress(target.status)) {
         this.pending = null;
-        this.record({ action: "start", outcome: "observed", deploymentId: target.id, detail: `Railway reports ${target.status}` });
+        this.record({ action: "start", outcome: "observed", deploymentId: target.id, status: target.status, detail: `Railway reports ${target.status}` });
       }
     } else if (target?.status === "REMOVED") {
       this.pending = null;
-      this.record({ action: "stop", outcome: "observed", deploymentId: target.id, detail: "Railway reports REMOVED" });
+      this.record({ action: "stop", outcome: "observed", deploymentId: target.id, status: "REMOVED", detail: "Railway reports REMOVED" });
     } else if (!target) {
       // Neither active nor among recent deployments: it is not running.
       this.pending = null;
@@ -479,8 +490,12 @@ export class ContainerController {
   private snapshot(): ControlState {
     const obs = this.observation;
     const pendingOp = this.pending?.op ?? null;
-    const view = obs ? derivePhase(obs, pendingOp, this.now()) : null;
     const limited = this.now() < this.rateLimitedUntilMs;
+    const derived = obs ? derivePhase(obs, pendingOp, this.now()) : null;
+    // Don't offer an action the server would refuse: writes always re-read
+    // Railway first, so while reads are failing or paused, Start/Stop can't succeed.
+    const blockedBy = limited ? "Paused until Railway's rate limit resets" : this.lastError ? "Waiting for a successful read from Railway" : null;
+    const view = derived && blockedBy ? blockActions(derived, blockedBy) : derived;
     const transitioning = !!pendingOp || (view !== null && ["starting", "stopping", "reconciling"].includes(view.phase));
     const focusId = view?.focus?.id ?? null;
 
@@ -525,6 +540,16 @@ export class ContainerController {
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
+function blockActions(view: PhaseView, reason: string): PhaseView {
+  return {
+    ...view,
+    start: { enabled: false, reason },
+    stop: { enabled: false, reason, targetId: null },
+    // The owner decision re-reads Railway too; it can't run while reads fail.
+    acknowledge: null,
+  };
+}
+
 function rateLimitedView(untilMs: number): ErrorView {
   return {
     kind: "rate_limited",
@@ -535,7 +560,10 @@ function rateLimitedView(untilMs: number): ErrorView {
 
 export function toErrorView(err: unknown): ErrorView {
   if (err instanceof RailwayApiError) {
-    const hints: Record<string, string> = {
+    const hints: Record<ErrorKind, string> = {
+      conflict: "The view has been refreshed.",
+      invalid_request: "Reload the page and try again.",
+      config: "Fix the environment variables and redeploy.",
       unauthorized: "The token may be expired, revoked, or for another environment. Update CONTROL_RAILWAY_TOKEN.",
       forbidden: "The token can't access this service. Create a project token in the target environment.",
       rate_limited: "Requests are paused until the limit resets. Nothing is retried automatically.",
@@ -545,7 +573,7 @@ export function toErrorView(err: unknown): ErrorView {
       graphql: "Railway rejected the request. Check the service in the Railway dashboard.",
       invalid_response: "This app didn't understand Railway's response. It may need updating.",
     };
-    return { kind: err.kind, message: err.message, hint: hints[err.kind] ?? "Try again shortly." };
+    return { kind: err.kind, message: err.message, hint: hints[err.kind] };
   }
   return { kind: "network", message: "Unexpected error talking to Railway.", hint: "Try again shortly." };
 }

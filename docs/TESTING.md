@@ -38,6 +38,15 @@ Unit and integration tests drive the simulated Railway with a manual clock and p
 | 13 | Unauthorized mutation | `routes.test.ts`, e2e | No, forged or expired cookie → 401; cross-origin → 403 |
 | 14 | Token never leaked | `client.test.ts`, `controller.test.ts`, `check-bundle-secrets.mjs`, read-check run | Redacted when echoed; absent from state, errors and logs; bundle scan (verified to fail on a planted leak); `check:live-read` output redacts it (verified against a local stand-in API that echoed it) |
 | 15 | Labels match Railway data | `phase.test.ts`, `schema.test.ts` | All 13 `DeploymentStatus` values mapped; enum equals the schema's; unknown status → explicit error |
+| 16 | Acting on stale data | `controller.test.ts`, e2e fixtures | After a failed read or during a rate limit, Start/Stop come back disabled with a reason and no owner decision is offered |
+| 17 | `SUCCESS` while the container crash-loops | `phase.test.ts` | An instance in `RESTARTING`/`CRASHED`/`EXITED` → *Restarting* (amber), Stop still available |
+| 18 | Login lockout / brute force | `routes.test.ts` | Per-client throttle (10/10 min) plus a global ceiling; one client's failures don't lock out another; tracked clients are bounded |
+| 19 | Copied session cookie after sign-out | `routes.test.ts` | Sign-out revokes every session issued before it |
+| 20 | Oversized or non-JSON bodies | `routes.test.ts`, e2e | 415 for non-JSON, 413 for declared or streamed bodies over 2 KB, 400 `invalid_request` for unknown shapes |
+| 21 | Config details disclosed | `routes.test.ts` | Sign-in answers 503 with a generic message; the server log names the setting |
+| 22 | The UI vocabulary drifts from the server contract | `presentation.test.ts` | Every phase has a tone and label; only *running* is green; freshness (Live/Stale/Paused/Offline/No data); every unavailable button has a visible reason |
+| 23 | A hung request freezes the UI | `useControlState.ts` (**not automated**; reviewed, and the *Offline* rendering is in the d16 screenshot) | Polls give up after 15s (→ *Offline*), actions after 45s with an explicit message; nothing is resent |
+| 24 | Missing security headers | e2e | CSP (`frame-ancestors 'none'`, `connect-src 'self'`), `X-Frame-Options: DENY`, `nosniff` on a production build; 405 on a wrong method |
 
 ### Ambiguous writes (risk 10) in detail
 
@@ -55,19 +64,42 @@ Unit and integration tests drive the simulated Railway with a manual clock and p
 
 ## Results: local, simulated Railway
 
-Recorded 2026-11-07 (IST), Node 22.23.4, Next.js 16.4.5, Chrome 153.
+Recorded 2026-11-07 (IST), Node 22.23.4, Next.js 16.4.5, Chrome for Testing 153.
 
-| Gate | Result |
-|---|---|
-| `npm run typecheck` | ✅ 0 errors (strict, `noUncheckedIndexedAccess`) |
-| `npm run lint` | ✅ 0 problems (`--max-warnings=0`) |
-| `npm test` | ✅ **104 passed**, 7 files |
-| `npm run build` | ✅ clean production build |
-| `npm run check:bundle` | ✅ 39 files scanned, 7 forbidden strings absent. Negative test: a planted string → exit 1 |
-| `npm run e2e` | ✅ **6 passed, three consecutive runs (18/18)** |
-| Console errors across 13 captured UI states | ✅ 0 |
+| Gate | Before this pass | After |
+|---|---|---|
+| `npm run typecheck` | ✅ 0 errors | ✅ 0 errors (strict, `noUncheckedIndexedAccess`) |
+| `npm run lint` | ✅ 0 problems | ✅ 0 problems (`--max-warnings=0`) |
+| `npm test` | ✅ 104 passed, 7 files | ✅ **140 passed, 8 files** (no test removed; the ones that changed were updated for the new cookie name and throttle signature) |
+| `npm run build` | ✅ | ✅ clean production build |
+| `npm run check:bundle` | ✅ 39 files | ✅ 41 files scanned, 7 forbidden strings absent |
+| `npm run e2e` | ✅ 6 passed ×3 | ✅ **9 passed, three consecutive runs** |
+| Console errors across captured UI states | 0 of 13 | **0 of 26** (17 desktop, 9 phone) |
 
-E2E covers: the login gate (401/403); a wrong passphrase; start → active → stop (with Escape to cancel) → removed → start from the keyboard; double-click; reload mid-start; the unavailable Start button being focusable, described and inert; no horizontal scroll at 360px; reduced motion; and the unconfirmed-start decision flow.
+E2E covers:
+- the login gate (401/403) and a wrong passphrase;
+- start → active → stop (with Escape to cancel) → removed → start from the keyboard;
+- a double-click sends one POST, and a reload mid-start keeps the state;
+- the unavailable Start button is focusable, described and inert;
+- no horizontal scroll at 360px;
+- the status pulse stops under reduced motion, and animates without it, so the check isn't vacuous;
+- the skip link comes first, and the lever has a visible focus ring;
+- CSP and security headers, 405, 415, 413 and 400 `invalid_request`, and that none of those reached Railway;
+- the unconfirmed-start decision flow.
+
+### Visual QA
+
+`docs/screenshots/before/` and `docs/screenshots/after/` are captured by a Playwright script against three mock servers (happy, fail, lost-start), at 1280×860 and 390×844, at 2× scale.
+- **Real flows:** login, loading, stopped, deploying, running, the confirm dialog, stopping, failed, confirming, and not confirmed.
+- **Network-intercepted fixtures:** unauthorized, rate-limited, Railway unreachable, no data, an empty service, and this app offline. Each fixture is a real `/api/state` response with one field changed, and it **mirrors the server contract** (`blockActions`). If a fixture showed an enabled Start that the server would never send, it would be a false screenshot.
+- **Comparisons:** `compare-*.png` puts the old and new UI side by side for the same state.
+
+Issues found by looking, and fixed:
+- two stacked amber callouts in the decision state;
+- bold one-sentence callouts;
+- the service name wrapping mid-word on phones;
+- a settled lifecycle ending in a grey dot;
+- the "before" UI offering Start while the token was rejected (see `compare-d11-unauthorized.png`).
 
 ## Results: static verification against Railway's sources
 
@@ -85,7 +117,7 @@ Checked 2026-11-07. No live API call was involved.
 | 100 requests/hour on Free, 1,000 on Hobby, 10 per second on Hobby; 429 + `Retry-After`; `X-RateLimit-Limit/Remaining/Reset` | same | ✅ handled. Reset's format isn't documented, so it's logged, not parsed |
 | Active only after the healthcheck succeeds; healthcheck uses `PORT`; any 2xx | docs.railway.com/deployments/healthchecks, /reference | ✅ runbook sets `PORT` and `WHOAMI_PORT_NUMBER` to 8080 |
 | Removed deployments go `Removing` → `Removed` | docs.railway.com/deployments/reference | ✅ |
-| `deploymentStop` is documented ("Stop a running deployment") | docs.railway.com/integrations/api/manage-deployments | ✅. *Earlier docs said otherwise; corrected in DECISIONS.md.* |
+| `deploymentStop` is documented ("Stop a running deployment") | docs.railway.com/integrations/api/manage-deployments | ✅. *Earlier docs said otherwise; corrected in ENGINEERING-DECISIONS.md.* |
 | Dashboard "Completed" status has an API enum value | schema | ❌ none exists. How the API reports it is **unknown**; not expected with whoami |
 | whoami v1.12.0: tag exists; listens on `":" + WHOAMI_PORT_NUMBER` (default 80, ignores `PORT`); `/health` returns 200 by default | traefik/whoami source at tag `v1.12.0` (commit `1ce75d0`) | ✅ from source. **Not run**: compiling third-party code was blocked by this workspace's safety policy |
 | `traefik/whoami:v1.12.0` is published for linux/amd64 | whoami `.goreleaser.yml` at that tag: `dockers_v2` pushes `{{ .Tag }}` to `traefik/whoami` for amd64/arm64/armv7 | ✅ from release config. Docker Hub itself is unreachable from here (proxy 403). **You confirm it in Part 2.** |
@@ -107,7 +139,7 @@ A fresh copy of exactly the committed files was built and run the way Railpack d
 | `npm start` with injected `PORT=8137`, `RAILWAY_ENVIRONMENT_ID`, `RAILWAY_PUBLIC_DOMAIN` | ✅ `✓ Ready`. Listening on `0.0.0.0:8137` (kernel socket table) |
 | `/api/health` with `Host: healthcheck.railway.app` | ✅ 200 `{"ok":true}` |
 | Signed out: `/` → `/login`; `/api/state` → 401; start POST → 401 | ✅ |
-| Sign-in with an internal `Host` and `X-Forwarded-Host: <public domain>` | ✅ 200, cookie `HttpOnly; SameSite=Strict; Secure` |
+| Sign-in with an internal `Host` and `X-Forwarded-Host: <public domain>` | ✅ 200, cookie `HttpOnly; SameSite=Strict; Secure` (re-run for this pass in *Handoff verification* below, with the `__Host-` name) |
 | Sign-in from another Origin | ✅ 403 |
 | Signed in, Railway unreachable | ✅ typed `network` error, no crash, retry in 20s |
 | Dummy token in state JSON, home HTML, login HTML, server log | ✅ 0 occurrences in each |

@@ -1,17 +1,13 @@
 import { ConfigError, loadAuthConfig } from "@/server/config";
-import { json, sameOrigin } from "@/server/http";
-import { createSessionToken, LoginThrottle, passphraseMatches, SESSION_COOKIE, SESSION_TTL_MS } from "@/server/session";
+import { clientKey, json, readJsonBody, sameOrigin, sessionCookie } from "@/server/http";
+import { createSessionToken, LoginThrottle, passphraseMatches, revokeSessions } from "@/server/session";
 
 export const dynamic = "force-dynamic";
 
 const g = globalThis as { __loginThrottle?: LoginThrottle };
 const throttle = (g.__loginThrottle ??= new LoginThrottle());
 
-const cookieAttrs = (maxAgeSec: number) =>
-  [`Path=/`, `HttpOnly`, `SameSite=Strict`, `Max-Age=${maxAgeSec}`, process.env.NODE_ENV === "production" ? "Secure" : ""]
-    .filter(Boolean)
-    .join("; ");
-
+/** Sign in. Cheap checks first (origin, throttle), then the bounded body, then the constant-time comparison. */
 export async function POST(req: Request): Promise<Response> {
   if (!sameOrigin(req)) return json(403, { error: "Cross-origin request refused." });
 
@@ -19,30 +15,39 @@ export async function POST(req: Request): Promise<Response> {
   try {
     auth = loadAuthConfig();
   } catch (err) {
-    if (err instanceof ConfigError) return json(503, { error: err.message });
+    if (err instanceof ConfigError) {
+      console.error(`[railway-control] configuration error: ${err.message}`);
+      return json(503, { error: "This app isn't configured yet. The server log names the setting to fix." });
+    }
     throw err;
   }
 
-  if (throttle.blocked()) return json(429, { error: "Too many attempts. Try again in a few minutes." });
+  const client = clientKey(req);
+  if (throttle.blocked(client)) return json(429, { error: "Too many attempts. Try again in a few minutes." });
 
-  const body: unknown = await req.json().catch(() => null);
-  const passphrase = typeof body === "object" && body !== null && "passphrase" in body ? (body as { passphrase: unknown }).passphrase : null;
+  const body = await readJsonBody(req);
+  if (!body.ok) return body.response;
+  const v = body.value;
+  const passphrase = typeof v === "object" && v !== null && "passphrase" in v ? (v as { passphrase: unknown }).passphrase : null;
   if (typeof passphrase !== "string" || passphrase.length > 512) return json(400, { error: "Passphrase required." });
 
   if (!passphraseMatches(passphrase, auth.passphrase)) {
-    throttle.fail();
+    throttle.fail(client);
+    console.warn(JSON.stringify({ evt: "sign_in_failed" }));
     return json(401, { error: "That passphrase isn't right." });
   }
-  throttle.reset();
+  throttle.succeed(client);
 
   const res = json(200, { ok: true });
-  res.headers.append("Set-Cookie", `${SESSION_COOKIE}=${createSessionToken(auth.sessionSecret)}; ${cookieAttrs(SESSION_TTL_MS / 1000)}`);
+  res.headers.append("Set-Cookie", sessionCookie(createSessionToken(auth.sessionSecret)));
   return res;
 }
 
+/** Sign out. Ends every session issued so far (see revokeSessions), then clears this browser's cookie. */
 export async function DELETE(req: Request): Promise<Response> {
   if (!sameOrigin(req)) return json(403, { error: "Cross-origin request refused." });
+  revokeSessions();
   const res = json(200, { ok: true });
-  res.headers.append("Set-Cookie", `${SESSION_COOKIE}=; ${cookieAttrs(0)}`);
+  res.headers.append("Set-Cookie", sessionCookie("", 0));
   return res;
 }

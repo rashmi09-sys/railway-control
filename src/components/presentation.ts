@@ -1,0 +1,120 @@
+import type { ActionKind, AuditEntry, ControlState, Phase, PhaseView } from "@/domain/types";
+
+/**
+ * Pure helpers that turn server state into UI vocabulary. No React here, so
+ * every rule about what the user sees is unit-tested (tests/presentation.test.ts).
+ */
+
+export type Tone = "ok" | "pending" | "warn" | "err" | "idle";
+
+const TONE: Record<Phase, Tone> = {
+  running: "ok",
+  starting: "pending",
+  stopping: "pending",
+  reconciling: "warn",
+  restarting: "warn",
+  failed: "err",
+  crashed: "err",
+  stopped: "idle",
+  sleeping: "idle",
+};
+
+const LABEL: Record<Phase, string> = {
+  running: "Running",
+  starting: "Deploying",
+  stopping: "Stopping",
+  reconciling: "Not confirmed",
+  restarting: "Restarting",
+  failed: "Failed",
+  crashed: "Crashed",
+  stopped: "Stopped",
+  sleeping: "Sleeping",
+};
+
+export const phaseTone = (p: Phase): Tone => TONE[p];
+export const phaseLabel = (p: Phase): string => LABEL[p];
+/** Railway (or this app) is actively working on something: the only time the status dot pulses. */
+export const isInFlight = (p: Phase): boolean => p === "starting" || p === "stopping" || p === "reconciling";
+
+export interface Freshness {
+  tone: Tone;
+  label: string;
+  /** Plain-language explanation for assistive tech and the tooltip-free UI. */
+  detail: string;
+  /** When the data shown was last read successfully from Railway. */
+  since: string | null;
+}
+
+/**
+ * Is what's on screen current? Answers the first question a careful operator
+ * asks before trusting a status.
+ */
+export function freshness(s: ControlState | null, offline: boolean): Freshness {
+  const since = s?.observation?.observedAt ?? null;
+  if (offline) return { tone: "err", label: "Offline", detail: "This app's server isn't answering. Showing the last data received.", since };
+  if (!s) return { tone: "idle", label: "Connecting", detail: "Reading the service from Railway.", since: null };
+  if (s.rateLimitedUntil) return { tone: "warn", label: "Paused", detail: "Railway's API rate limit was reached. Reads resume automatically.", since };
+  if (s.error && since) return { tone: "warn", label: "Stale", detail: "The latest read from Railway failed. Showing the last successful read.", since };
+  if (s.error) return { tone: "err", label: "No data", detail: "No successful read from Railway yet.", since: null };
+  return { tone: "ok", label: "Live", detail: "Showing Railway's latest reported state.", since };
+}
+
+/** Which lever to show. During a transition it stays in place but unavailable, so the layout doesn't jump. */
+export function lever(view: PhaseView, pending: ControlState["pending"]): ActionKind {
+  return view.primary ?? pending?.kind ?? (view.phase === "stopping" ? "stop" : "start");
+}
+
+export function leverLabel(kind: ActionKind, view: PhaseView, sending: string | null): string {
+  if (sending === kind) return kind === "start" ? "Starting…" : "Stopping…";
+  if (kind === "stop") return "Stop";
+  return view.phase === "failed" || view.phase === "crashed" ? "Start again" : "Start";
+}
+
+/** The sentence under the actions: why they're unavailable, or what pressing one will do. */
+export function actionReason(s: ControlState): { text: string; waitingSince: string | null } {
+  const v = s.view;
+  if (!v) return { text: "", waitingSince: null };
+  if (v.phase === "starting" || v.phase === "stopping" || v.phase === "reconciling") {
+    const reason = v.start.reason ?? v.stop.reason ?? "A change is in progress";
+    return {
+      text: v.acknowledge
+        ? `${reason}. Start and Stop stay unavailable until Railway confirms or you allow actions again.`
+        : `${reason}. Start and Stop come back when Railway reports a settled state.`,
+      waitingSince: s.pending?.requestedAt ?? null,
+    };
+  }
+  const blocked = v.primary === "start" ? v.start : v.primary === "stop" ? v.stop : null;
+  if (blocked && !blocked.enabled) return { text: `${blocked.reason}.`, waitingSince: null };
+  if (v.primary === "start") {
+    const image = s.observation?.service.image;
+    return { text: image ? `Deploys ${image} on Railway. Usage is billed while it runs.` : "Deploys the service's configured source on Railway.", waitingSince: null };
+  }
+  if (v.primary === "stop") return { text: "You'll confirm before anything is removed. The service and its settings are kept.", waitingSince: null };
+  return { text: "", waitingSince: null };
+}
+
+export const OUTCOME: Record<AuditEntry["outcome"], { label: string; tone: Tone }> = {
+  attempted: { label: "Sent", tone: "idle" },
+  accepted: { label: "Accepted", tone: "pending" },
+  observed: { label: "Observed", tone: "ok" },
+  rejected: { label: "Rejected", tone: "err" },
+  unconfirmed: { label: "Unconfirmed", tone: "warn" },
+  acknowledged: { label: "Owner decision", tone: "warn" },
+};
+
+/** An observed failure is red even though "observed" is normally good news. */
+export function auditTone(e: AuditEntry): Tone {
+  if (e.outcome === "observed" && (e.status === "FAILED" || e.status === "CRASHED")) return "err";
+  return OUTCOME[e.outcome].tone;
+}
+
+export function auditTitle(e: AuditEntry): string {
+  return e.action === "reconcile" ? OUTCOME[e.outcome].label : `${OUTCOME[e.outcome].label} ${e.action}`;
+}
+
+/** "What happened after my last action?", answered from the audit trail. Null before any action. */
+export function lastAction(audit: AuditEntry[]): { entry: AuditEntry; title: string; tone: Tone } | null {
+  const entry = audit[0];
+  if (!entry) return null;
+  return { entry, title: auditTitle(entry), tone: auditTone(entry) };
+}

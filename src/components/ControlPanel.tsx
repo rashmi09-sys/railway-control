@@ -1,399 +1,137 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
-import { buildRail } from "@/domain/rail";
-import { STATUS_LABEL } from "@/domain/status";
-import type { ControlState, ErrorView, Reachability } from "@/domain/types";
-import { Activity } from "./Activity";
-import { ago, clock, duration, shortId } from "./format";
-import { Rail } from "./Rail";
-import { StatusGlyph, TONE } from "./StatusGlyph";
-import { StopDialog } from "./StopDialog";
+import { useCallback, useState } from "react";
+import type { ErrorView } from "@/domain/types";
+import { Activity } from "./control/Activity";
+import { Details } from "./control/Details";
+import { ServicePanel } from "./control/ServicePanel";
+import { Shell } from "./control/Shell";
+import { StopDialog } from "./control/StopDialog";
+import { TopBar } from "./control/TopBar";
+import { freshness } from "./presentation";
+import { Button } from "./ui/Button";
+import { Callout } from "./ui/Callout";
+import styles from "./ControlPanel.module.css";
 import { useControlState } from "./useControlState";
 
+/**
+ * The signed-in screen. Owns only UI state (which dialog is open); server
+ * state comes from useControlState and is rendered as-is.
+ */
 export function ControlPanel() {
   const client = useControlState();
-  const { state, sending, actionError, offline } = client;
+  const { state, sending, offline } = client;
   const [confirmStopId, setConfirmStopId] = useState<string | null>(null);
-  const now = useNow();
+  const requestStop = useCallback((id: string) => setConfirmStopId(id), []);
+  const { act } = client; // stable: useCallback inside the hook
 
-  if (!state) return <Loading offline={offline} error={actionError} />;
+  const fresh = freshness(state, offline);
+  const top = <TopBar service={state?.observation?.service} fresh={fresh} />;
 
-  const { view, observation: obs } = state;
-  const busy = sending !== null;
-
-  return (
-    <>
-      {state.mode === "mock" && <MockBanner />}
-      <div className="shell">
-        <Header state={state} />
-
-        <main className="panel" id="main">
-          {offline && <Notice tone="halt" title="Can't reach this app's server." hint="Showing the last known state. Reconnecting automatically." />}
-          {state.error && <Notice tone={state.error.kind === "rate_limited" ? "wait" : "halt"} title={state.error.message} hint={state.error.hint} />}
-          {actionError && <Notice tone="halt" title={actionError.message} hint={actionError.hint} onDismiss={client.dismissError} role="alert" />}
-
-          {view && obs ? (
-            <>
-              <section className={`state state--${TONE[view.phase]}`} aria-labelledby="state-headline">
-                <div className="state__line">
-                  <StatusGlyph phase={view.phase} size={28} />
-                  <h1 id="state-headline" className="state__headline" aria-live="polite">
-                    {view.headline}
-                  </h1>
-                  {view.focus && (
-                    <code className="state__raw" title={`Railway status of deployment ${view.focus.id}`}>
-                      {view.focus.status}
-                    </code>
-                  )}
-                </div>
-                <p className="state__detail">{view.detail}</p>
-                {view.notice && <p className="state__notice">{view.notice}</p>}
-
-                {view.acknowledge && (
-                  <Decision
-                    live={state.mode === "live"}
-                    dashboardUrl={obs.service.dashboardUrl}
-                    sending={sending === "acknowledge"}
-                    disabled={busy}
-                    onAllow={() => view.acknowledge && client.act({ action: "acknowledge", operationId: view.acknowledge.operationId })}
-                  />
-                )}
-
-                <div className="state__actions">
-                  {lever(state) === "stop" ? (
-                    <ActionButton
-                      variant="primary"
-                      enabled={view.stop.enabled && !busy}
-                      onActivate={() => view.stop.targetId && setConfirmStopId(view.stop.targetId)}
-                    >
-                      {sending === "stop" ? "Sending stop…" : "Stop container"}
-                    </ActionButton>
-                  ) : (
-                    <ActionButton variant="primary" enabled={view.start.enabled && !busy} onActivate={() => client.act({ action: "start" })}>
-                      {sending === "start" ? "Sending start…" : view.phase === "failed" || view.phase === "crashed" ? "Start again" : "Start container"}
-                    </ActionButton>
-                  )}
-                  {view.phase === "crashed" && (
-                    <ActionButton variant="quiet" enabled={view.stop.enabled && !busy} onActivate={() => view.stop.targetId && setConfirmStopId(view.stop.targetId)}>
-                      Remove crashed deployment
-                    </ActionButton>
-                  )}
-                  <button type="button" className="btn btn--quiet" onClick={client.refresh} disabled={client.refreshing}>
-                    {client.refreshing ? "Refreshing…" : "Refresh"}
-                  </button>
-                </div>
-                <p id="action-reason" className="state__reason">
-                  {actionReason(state, now)}
-                </p>
-              </section>
-
-              <Rail stations={buildRail(state)} deploymentId={view.focus?.id ?? null} now={now} />
-
-              <Facts state={state} now={now} />
-              <Activity entries={state.audit} />
-
-              <StopDialog
-                open={confirmStopId !== null}
-                serviceName={obs.service.serviceName}
-                deploymentId={confirmStopId ?? ""}
-                onCancel={() => setConfirmStopId(null)}
-                onConfirm={() => {
-                  const id = confirmStopId;
-                  setConfirmStopId(null);
-                  if (id) void client.act({ action: "stop", deploymentId: id });
-                }}
-              />
-            </>
-          ) : (
-            <EmptyState error={state.error} onRetry={client.refresh} />
-          )}
-        </main>
-
-        <Footer />
-      </div>
-    </>
-  );
-}
-
-/**
- * Start/Stop. When unavailable it stays focusable (aria-disabled, not
- * `disabled`) so keyboard and screen-reader users can reach it and hear
- * why via aria-describedby; activation is ignored.
- */
-function ActionButton({ variant, enabled, onActivate, children }: { variant: "primary" | "quiet"; enabled: boolean; onActivate: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      className={`btn btn--${variant}`}
-      aria-disabled={enabled ? undefined : true}
-      aria-describedby="action-reason"
-      onClick={() => {
-        if (enabled) onActivate();
-      }}
-    >
-      {!enabled && (
-        <svg className="btn__lock" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
-          <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.75" />
-          <path d="M3.8 12.2l8.4-8.4" stroke="currentColor" strokeWidth="1.75" />
-        </svg>
-      )}
-      {children}
-    </button>
-  );
-}
-
-/** Offered only when a request has had no evidence for a while. Never automatic. */
-function Decision({ live, dashboardUrl, sending, disabled, onAllow }: { live: boolean; dashboardUrl: string; sending: boolean; disabled: boolean; onAllow: () => void }) {
-  return (
-    <div className="decision" role="group" aria-labelledby="decision-title" aria-describedby="decision-body">
-      <p id="decision-title" className="decision__title">
-        Keep waiting, or allow actions again?
-      </p>
-      <p id="decision-body" className="decision__body">
-        Check this service&rsquo;s deployments in Railway. If nothing new is there, you can allow actions again. This app keeps
-        watching either way, and anything that turns up later will appear here.
-      </p>
-      <div className="decision__actions">
-        {live ? (
-          <a className="btn btn--quiet" href={dashboardUrl} target="_blank" rel="noreferrer">
-            Check in Railway
-          </a>
-        ) : (
-          <span className="muted">Mock mode has no dashboard to check.</span>
-        )}
-        <button type="button" className="btn btn--quiet" onClick={onAllow} disabled={disabled}>
-          {sending ? "Allowing…" : "Allow actions again"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** Which lever to show. During a transition it stays visible but unavailable, so the layout doesn't jump. */
-function lever(s: ControlState): "start" | "stop" {
-  const v = s.view!;
-  return v.primary ?? s.pending?.kind ?? (v.phase === "stopping" ? "stop" : "start");
-}
-
-function actionReason(s: ControlState, now: number): string {
-  const v = s.view;
-  if (!v) return "";
-  if (s.rateLimitedUntil) return "Start and Stop are paused until the rate limit resets.";
-  if (v.phase === "starting" || v.phase === "stopping" || v.phase === "reconciling") {
-    const since = s.pending ? ` for ${duration(now - Date.parse(s.pending.requestedAt))}` : "";
-    const reason = v.start.reason ?? v.stop.reason ?? "A change is in progress";
-    return v.acknowledge
-      ? `${reason}${since}. Start and Stop stay unavailable until Railway confirms or you allow actions again.`
-      : `${reason}${since}. Start and Stop come back when Railway reports a settled state.`;
+  if (!state) {
+    return (
+      <Shell top={top}>
+        {client.serverError ? <NoData error={client.serverError} onRetry={client.refresh} /> : <Loading offline={offline} />}
+      </Shell>
+    );
   }
-  if (v.primary === "start") {
-    const image = s.observation?.service.image;
-    return image ? `Deploys ${image} on Railway. Usage is billed while it runs.` : "Deploys the service's configured source on Railway.";
-  }
-  if (v.primary === "stop") return "You'll confirm before anything is removed.";
-  return "";
-}
 
-function MockBanner() {
+  const { view, observation } = state;
+  // One banner per cause, most fundamental first. With no data at all, the
+  // error lives in the empty panel instead, so it's never shown twice.
+  const banner: ErrorView | null = offline
+    ? { kind: "network", message: "Can't reach this app's server.", hint: "Showing the last data received. Reconnecting automatically." }
+    : (client.serverError ?? (observation ? state.error : null));
+
   return (
-    <div className="mock-banner" role="note">
-      <strong>Mock mode.</strong> Railway is simulated in this process; nothing real is started or stopped.
-    </div>
-  );
-}
-
-function Footer() {
-  return <footer className="footer">Independent take-home for Railway&rsquo;s Senior Full-Stack Engineer role. Not an official Railway product.</footer>;
-}
-
-function Brand() {
-  return (
-    <div className="brand">
-      <span className="brand__mark" aria-hidden="true" />
-      <span className="brand__name">Railway Control</span>
-    </div>
-  );
-}
-
-function Header({ state }: { state: ControlState }) {
-  const svc = state.observation?.service;
-  return (
-    <header className="header">
-      <Brand />
-      {svc && (
-        <nav className="context" aria-label="Connected Railway service">
-          <span className="context__path">
-            <span title={svc.projectId}>{svc.projectName ?? shortId(svc.projectId)}</span>
-            <span className="context__sep" aria-hidden="true">/</span>
-            <span title={svc.environmentId}>{svc.environmentName ?? shortId(svc.environmentId)}</span>
-            <span className="context__sep" aria-hidden="true">/</span>
-            <strong title={svc.serviceId}>{svc.serviceName}</strong>
-          </span>
-          {state.mode === "live" ? (
-            <a className="link" href={svc.dashboardUrl} target="_blank" rel="noreferrer">
-              Open in Railway
-            </a>
-          ) : (
-            <span className="context__muted">No dashboard link in mock mode</span>
-          )}
-        </nav>
+    <Shell mock={state.mode === "mock"} top={top}>
+      {banner && (
+        <Callout tone={banner.kind === "rate_limited" ? "warn" : "err"} title={banner.message}>
+          {banner.hint && <p>{banner.hint}</p>}
+        </Callout>
       )}
-      <div className="header__signout">
-        <SignOut />
-      </div>
-    </header>
-  );
-}
+      {client.actionError && (
+        <Callout
+          tone={client.actionError.kind === "conflict" ? "warn" : "err"}
+          role="alert"
+          title={client.actionError.message}
+          action={
+            <Button variant="ghost" onClick={client.dismissActionError}>
+              Dismiss
+            </Button>
+          }
+        >
+          {client.actionError.hint && <p>{client.actionError.hint}</p>}
+        </Callout>
+      )}
 
-function SignOut() {
-  const router = useRouter();
-  return (
-    <button
-      type="button"
-      className="link link--button"
-      onClick={async () => {
-        await fetch("/api/session", { method: "DELETE" });
-        router.replace("/login");
-        router.refresh();
-      }}
-    >
-      Sign out
-    </button>
-  );
-}
-
-function Facts({ state, now }: { state: ControlState; now: number }) {
-  const obs = state.observation!;
-  const focus = state.view?.focus ?? null;
-  return (
-    <dl className="facts">
-      <div className="fact">
-        <dt>Image</dt>
-        <dd>{obs.service.image ? <code>{obs.service.image}</code> : <span className="muted">Not an image source</span>}</dd>
-      </div>
-      <div className="fact">
-        <dt>Deployment</dt>
-        <dd>
-          {focus ? (
-            <>
-              <code title={focus.id}>{shortId(focus.id)}</code>
-              <span className="fact__sub">
-                {STATUS_LABEL[focus.status]}
-                {focus.statusUpdatedAt ? ` since ${clock(focus.statusUpdatedAt)}` : ""}
-              </span>
-            </>
-          ) : (
-            <span className="muted">
-              {state.pending?.kind === "start" ? "Not listed by Railway yet" : "None yet"}
-            </span>
-          )}
-        </dd>
-      </div>
-      <div className="fact">
-        <dt>Public URL</dt>
-        <dd>
-          <ReachabilityText r={state.reachability} domain={obs.service.domain} />
-        </dd>
-      </div>
-      <div className="fact">
-        <dt>Last checked</dt>
-        <dd>
-          <time dateTime={obs.observedAt}>{ago(obs.observedAt, now)}</time>
-          {state.stale && <span className="tag tag--wait">stale</span>}
-        </dd>
-      </div>
-    </dl>
-  );
-}
-
-function ReachabilityText({ r, domain }: { r: Reachability; domain: string | null }) {
-  if (r.state === "no_domain" || !domain) return <span className="muted">No public domain on this service</span>;
-  return (
-    <>
-      <span className="fact__value">{domain}</span>
-      {r.state === "not_applicable" ? (
-        <span className="fact__sub">Checked once it&rsquo;s running</span>
+      {view && observation ? (
+        <>
+          <ServicePanel
+            state={state}
+            view={view}
+            sending={sending}
+            refreshing={client.refreshing}
+            act={act}
+            refresh={client.refresh}
+            requestStop={requestStop}
+          />
+          <Details state={state} />
+          <Activity entries={state.audit} />
+          <StopDialog
+            open={confirmStopId !== null}
+            serviceName={observation.service.serviceName}
+            deploymentId={confirmStopId ?? ""}
+            onCancel={() => setConfirmStopId(null)}
+            onConfirm={() => {
+              const id = confirmStopId;
+              setConfirmStopId(null);
+              if (id) act({ action: "stop", deploymentId: id });
+            }}
+          />
+        </>
       ) : (
-        <span className={r.state === "reachable" ? "tag tag--go" : "tag tag--halt"}>
-          {r.state === "reachable" ? "Responding" : "Not responding"}
-          {r.httpStatus ? ` (HTTP ${r.httpStatus})` : ""}
-        </span>
+        <NoData error={state.error} onRetry={client.refresh} />
       )}
-    </>
+    </Shell>
   );
 }
 
-function Notice({ tone, title, hint, onDismiss, role = "status" }: { tone: "halt" | "wait"; title: string; hint: string; onDismiss?: () => void; role?: "status" | "alert" }) {
+/** Nothing has been read from Railway yet. Says why, once, and offers the one useful action. */
+function NoData({ error, onRetry }: { error: ErrorView | null; onRetry: () => void }) {
   return (
-    <div className={`notice notice--${tone}`} role={role}>
+    <section className={styles.empty} aria-labelledby="empty-title">
+      <h1 id="empty-title" className={styles.emptyTitle}>
+        Can&rsquo;t read the service yet
+      </h1>
+      <p className={styles.emptyText}>{error ? error.message : "No answer from Railway yet."}</p>
+      {error?.hint && <p className={styles.emptyHint}>{error.hint}</p>}
       <div>
-        <p className="notice__title">{title}</p>
-        {hint && <p className="notice__hint">{hint}</p>}
+        <Button variant="primary" onClick={onRetry}>
+          Try again
+        </Button>
       </div>
-      {onDismiss && (
-        <button type="button" className="link link--button" onClick={onDismiss}>
-          Dismiss
-        </button>
-      )}
-    </div>
-  );
-}
-
-function EmptyState({ error, onRetry }: { error: ErrorView | null; onRetry: () => void }) {
-  return (
-    <section className="empty">
-      <h1 className="state__headline">Can&rsquo;t read the service yet</h1>
-      <p className="state__detail">{error ? error.message : "No data from Railway yet."}</p>
-      {error?.hint && <p className="state__detail">{error.hint}</p>}
-      <button type="button" className="btn btn--primary" onClick={onRetry}>
-        Try again
-      </button>
     </section>
   );
 }
 
-/** Same shapes as the loaded page, so nothing jumps when data arrives. */
-function Loading({ offline, error }: { offline: boolean; error: ErrorView | null }) {
+/** Same geometry as the loaded panel, so nothing jumps when data arrives. */
+function Loading({ offline }: { offline: boolean }) {
   return (
-    <div className="shell">
-      <header className="header">
-        <Brand />
-      </header>
-      <main className="panel" id="main" aria-busy="true">
-        <div className="state state--idle">
-          <div className="state__line">
-            <span className="sk sk--glyph" />
-            <span className="sk sk--headline" />
-          </div>
-          <span className="sk sk--text" />
-          <div className="state__actions">
-            <span className="sk sk--button" />
-            <span className="sk sk--button sk--narrow" />
-          </div>
-          <p className="state__reason" role="status">
-            {offline ? "Can't reach this app's server. Retrying…" : error ? error.message : "Reading the service from Railway…"}
-          </p>
-        </div>
-        <div className="facts" aria-hidden="true">
-          {[0, 1, 2, 3].map((i) => (
-            <div className="fact" key={i}>
-              <span className="sk sk--label" />
-              <span className="sk sk--value" />
-            </div>
-          ))}
-        </div>
-      </main>
-    </div>
+    <section className={styles.skeleton} aria-busy="true" aria-labelledby="loading-label">
+      <div className={styles.skHead}>
+        <span className={styles.sk} style={{ width: 34, height: 34, borderRadius: 8 }} />
+        <span className={styles.sk} style={{ width: 160, height: 14 }} />
+      </div>
+      <div className={styles.skBody}>
+        <span className={styles.sk} style={{ width: 92, height: 22, borderRadius: 999 }} />
+        <span className={styles.sk} style={{ width: 220, height: 30 }} />
+        <span className={styles.sk} style={{ width: "min(420px, 100%)", height: 14 }} />
+        <span className={styles.sk} style={{ width: 128, height: 36, marginTop: 6 }} />
+        <p id="loading-label" className={styles.skLabel} role="status">
+          {offline ? "Can't reach this app's server. Retrying…" : "Reading the service from Railway…"}
+        </p>
+      </div>
+    </section>
   );
-}
-
-function useNow(intervalMs = 1000): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(t);
-  }, [intervalMs]);
-  return now;
 }

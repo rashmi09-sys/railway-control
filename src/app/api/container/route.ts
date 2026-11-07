@@ -1,6 +1,6 @@
 import { parseCommand } from "@/server/command";
 import { ActionRefused } from "@/server/controller";
-import { guardMutation, json } from "@/server/http";
+import { guardMutation, json, readJsonBody } from "@/server/http";
 import { getRuntime } from "@/server/runtime";
 
 export const dynamic = "force-dynamic";
@@ -12,9 +12,11 @@ export async function POST(req: Request): Promise<Response> {
   const rt = getRuntime();
   if ("configError" in rt) return json(503, { error: { kind: "config", message: rt.configError, hint: "Fix the environment variables and redeploy." } });
 
-  const command = parseCommand(await req.json().catch(() => null));
+  const body = await readJsonBody(req);
+  if (!body.ok) return body.response;
+  const command = parseCommand(body.value);
   if (!command) {
-    return json(400, { error: { kind: "invalid_response", message: "Unknown or malformed action.", hint: "" } });
+    return json(400, { error: { kind: "invalid_request", message: "Unknown or malformed action.", hint: "" } });
   }
 
   try {

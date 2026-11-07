@@ -16,6 +16,7 @@ const DEPLOYMENT_FIELDS = /* GraphQL */ `
     createdAt
     statusUpdatedAt
     deploymentStopped
+    instances { status }
   }
 `;
 
@@ -85,6 +86,9 @@ function parseDeployment(v: unknown): DeploymentSnapshot {
     createdAt: v.createdAt,
     statusUpdatedAt: typeof v.statusUpdatedAt === "string" ? v.statusUpdatedAt : null,
     stopped: v.deploymentStopped === true,
+    instances: Array.isArray(v.instances)
+      ? v.instances.flatMap((i) => (isObj(i) && typeof i.status === "string" ? [i.status] : []))
+      : [],
   };
 }
 

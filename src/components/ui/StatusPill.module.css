@@ -1,0 +1,57 @@
+.pill {
+  --c: var(--idle);
+  --bg: var(--idle-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--c);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.md {
+  padding: 3px 10px 3px 9px;
+  font-size: var(--t-sm);
+}
+.sm {
+  padding: 1px 8px 1px 7px;
+  font-size: var(--t-xs);
+}
+.ok { --c: var(--ok); --bg: var(--ok-soft); }
+.pending { --c: var(--pending); --bg: var(--pending-soft); }
+.warn { --c: var(--warn); --bg: var(--warn-soft); }
+.err { --c: var(--err); --bg: var(--err-soft); }
+.idle { --c: var(--text-2); --bg: var(--idle-soft); }
+
+.dot {
+  position: relative;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c);
+  flex: none;
+}
+.idle .dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--idle);
+}
+/* The only ambient motion in the app: a ring that says "Railway is working on it". */
+.dot[data-pulse]::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1.5px solid var(--c);
+  animation: ring 1.6s ease-out infinite;
+}
+@keyframes ring {
+  from {
+    transform: scale(0.6);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}

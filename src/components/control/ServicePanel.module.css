@@ -1,0 +1,163 @@
+.panel {
+  --tone: var(--idle);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.panel[data-tone="ok"] { --tone: var(--ok); }
+.panel[data-tone="pending"] { --tone: var(--pending); }
+.panel[data-tone="warn"] { --tone: var(--warn); }
+.panel[data-tone="err"] { --tone: var(--err); }
+
+/* ── Identity ── */
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--raised);
+  color: var(--text-2);
+}
+.identity {
+  min-width: 0;
+  flex: 1;
+}
+.name {
+  font-weight: 600;
+  font-size: var(--t-md);
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.decisionNotice {
+  color: var(--text);
+}
+.image {
+  font-family: var(--mono);
+  font-size: var(--t-xs);
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mockNote {
+  font-size: var(--t-xs);
+  color: var(--text-3);
+}
+
+/* ── Status: the one place on the page that carries colour weight ── */
+.status {
+  display: grid;
+  gap: 10px;
+  padding: 22px 18px 20px;
+  /* A thin line of the state colour along the top edge of the status area */
+  background: linear-gradient(var(--tone), var(--tone)) top left / 100% 2px no-repeat;
+}
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.raw {
+  font-size: var(--t-xs);
+  color: var(--text-2);
+  padding: 2px 7px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--sunken);
+}
+.stale {
+  font-size: var(--t-xs);
+  color: var(--warn);
+}
+.headline {
+  font-size: var(--t-xl);
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.detail {
+  color: var(--text-2);
+  max-width: 64ch;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.lever {
+  min-width: 128px;
+}
+.reason {
+  font-size: var(--t-sm);
+  color: var(--text-2);
+  min-height: 1.5em; /* reserved: the layout doesn't shift as the text changes */
+  max-width: 68ch;
+}
+.waiting {
+  color: var(--text-3);
+}
+
+.section {
+  padding: 18px;
+  border-top: 1px solid var(--border);
+}
+
+/* ── Last action ── */
+.last {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--sunken);
+  font-size: var(--t-sm);
+}
+.lastLabel {
+  color: var(--text-3);
+  font-size: var(--t-xs);
+}
+.lastDetail {
+  color: var(--text-2);
+  min-width: 0;
+  flex: 1 1 200px;
+}
+.lastWhen {
+  color: var(--text-3);
+  font-size: var(--t-xs);
+}
+
+@media (max-width: 560px) {
+  .head {
+    flex-wrap: wrap;
+  }
+  .head > :last-child {
+    flex-basis: 100%;
+  }
+  .status {
+    padding: 18px 16px;
+  }
+  .headline {
+    font-size: 1.5rem;
+  }
+  .lever {
+    flex: 1 1 100%;
+    min-height: 44px; /* touch target */
+  }
+}

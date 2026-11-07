@@ -1,0 +1,17 @@
+.card {
+  display: grid;
+  gap: 8px;
+  padding: 26px 24px 24px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.title {
+  font-size: var(--t-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.text {
+  color: var(--text-2);
+  margin-bottom: 12px;
+}

@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import styles from "./LoginForm.module.css";
+import { Button } from "./ui/Button";
 
 export function LoginForm() {
   const router = useRouter();
@@ -19,6 +21,7 @@ export function LoginForm() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ passphrase }),
+        signal: AbortSignal.timeout(15_000),
       });
       if (res.ok) {
         router.replace("/");
@@ -35,8 +38,8 @@ export function LoginForm() {
   }
 
   return (
-    <form className="login" onSubmit={submit} noValidate>
-      <label htmlFor="passphrase" className="login__label">
+    <form className={styles.form} onSubmit={submit} noValidate>
+      <label htmlFor="passphrase" className={styles.label}>
         Passphrase
       </label>
       <input
@@ -45,18 +48,18 @@ export function LoginForm() {
         type="password"
         autoComplete="current-password"
         required
-        className="input"
+        className={styles.input}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? "login-error" : undefined}
       />
       {error && (
-        <p id="login-error" className="login__error" role="alert">
+        <p id="login-error" className={styles.error} role="alert">
           {error}
         </p>
       )}
-      <button type="submit" className="btn btn--primary" disabled={busy}>
+      <Button type="submit" variant="primary" busy={busy} className={styles.submit}>
         {busy ? "Signing in…" : "Sign in"}
-      </button>
+      </Button>
     </form>
   );
 }

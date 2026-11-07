@@ -263,8 +263,9 @@ Go through these in order. For each one, write the time and what you saw in `doc
 | A2 | `curl -s -o /dev/null -w '%{http_code}\n' https://<app-domain>/api/state` | `401` |
 | A3 | `curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<app-domain>/api/container -H 'Origin: https://<app-domain>' -H 'Content-Type: application/json' -d '{"action":"start"}'` | `401`, and nothing changes in `control-sandbox` |
 | A4 | Same as A3, but with `-H 'Origin: https://evil.example'` | `403` |
+| A5 | `curl -sI https://<app-domain>/login \| grep -iE 'content-security-policy\|strict-transport\|x-frame-options'` | Three lines: a CSP containing `frame-ancestors 'none'`, HSTS, and `X-Frame-Options: DENY` |
 
-📝 **E06**: paste the four commands and outputs into a text file.
+📝 **E06**: paste the five commands and outputs into a text file.
 
 *Windows:* run these in PowerShell 7 with `curl.exe`, not `curl`. For A3 and A4, wrap the JSON as `'{\"action\":\"start\"}'`.
 
@@ -273,8 +274,8 @@ Go through these in order. For each one, write the time and what you saw in `doc
 | # | Do | Expect |
 |---|---|---|
 | B1 | Sign in with your `OWNER_PASSPHRASE` | The panel loads, with **no** amber Mock mode banner |
-| B2 | Read the header | `control-sandbox / production / hello-container` (or short IDs). **Open in Railway** opens the target service. |
-| B3 | Compare the headline and grey status tag with the target's Deployments tab | They agree: *Stopped* + `REMOVED`, or *Running* + `SUCCESS` |
+| B2 | Read the top bar and the panel header | Breadcrumb `control-sandbox / production / hello-container` (or short IDs), and a green **Live** pill with "read just now". In the panel, **Open in Railway** opens the target service. |
+| B3 | Compare the status pill, the raw status tag next to it, and the headline with the target's Deployments tab | They agree: *Stopped* + `REMOVED`, or *Running* + `SUCCESS` |
 | B4 | App service → **Logs**, search `rate_limit_headers` | One line with real `limit` and `remaining` values. Copy them into TESTING.md. |
 
 📸 **E07**: the signed-in panel. 📝 **E08**: the `rate_limit_headers` log line.
@@ -285,13 +286,13 @@ Open the browser's developer tools (F12) → **Network** before C1.
 
 | # | Do | Expect |
 |---|---|---|
-| C1 | **Double-click** *Start container* | Exactly **one** `POST /api/container`. Headline goes *Start requested* → *Initializing/Building/Deploying*. The Start button turns **hatched with ⊘**. |
+| C1 | **Double-click** *Start* | Exactly **one** `POST /api/container`. Headline goes *Start requested* → *Initializing/Building/Deploying*. The Start button turns **hatched with ⊘**, and the line under it says why and counts "Waiting …". |
 | C2 | Reload the page while it's deploying | Same state returns; Start is still unavailable |
 | C3 | Wait | *Running* with `SUCCESS` appears **only once** the target's Deployments tab shows **Active**. Note how long it took from *Requested*. |
 | C4 | Look at **Public URL** in the panel | **Responding (HTTP 200)**. Open the whoami domain yourself as well. |
-| C5 | *Stop container* → read the dialog → *Stop container* | *Stop requested* → *Removing deployment* → *Stopped* with `REMOVED` |
+| C5 | *Stop* → read the dialog → *Stop container* | *Stop requested* → *Removing deployment* → *Stopped* with `REMOVED` |
 | C6 | Open `hello-container` in Railway | **The service still exists**, with its variables and domain. The deployment shows **Removed**. |
-| C7 | *Start container* again | A **new** deployment ID (Facts → Deployment) reaches *Running* |
+| C7 | *Start* again | A **new** deployment ID (the **Deployment** box under the panel) reaches *Running* |
 | C8 | Stop it again | Back to *Stopped*. Leave it stopped to keep cost near zero. |
 
 📸 **E09**: C1 mid-deploy, showing the hatched button and the timeline. 📸 **E10**: Network tab showing one POST. 📸 **E11**: C3 Running. 📸 **E12**: C5 Stopped with the Activity log. 📸 **E13**: C6, the target service still present in Railway. 📸 **E14**: C7, a different deployment ID.
@@ -300,7 +301,7 @@ Open the browser's developer tools (F12) → **Network** before C1.
 
 1. Create a **workspace** token at railway.com/account/tokens, choosing your workspace.
 2. Replace `CONTROL_RAILWAY_TOKEN` with it, and set `CONTROL_RAILWAY_TOKEN_KIND=workspace`.
-3. Retry C1. This is broader access, so we'll record it in TESTING.md and DECISIONS.md.
+3. Retry C1. This is broader access, so we'll record it in TESTING.md and ENGINEERING-DECISIONS.md.
 
 ### D. Leaks and logs
 
@@ -309,8 +310,9 @@ Open the browser's developer tools (F12) → **Network** before C1.
 | D1 | DevTools → Network: open a few `/api/state` responses and the page itself, and search (Ctrl+F) for the first 8 characters of your token | Not found |
 | D2 | App service → **Logs** | `{"evt":"audit",…}` lines for each action, no token, no stack traces |
 | D3 | `curl -s https://<app-domain>/login \| grep -c backboard` | `0`. The browser never talks to Railway directly. |
+| D4 | Sign in on two browsers (say, a normal and a private window). Press **Sign out** in one, then press **Refresh** in the other. | The other window is sent back to sign-in: signing out ends every session. (This is kept in memory: after an app restart, older sessions work again until they expire. Rotating `SESSION_SECRET` ends them for good.) |
 
-📝 **E15**: D1–D3 results in a text file. 📸 **E16**: the audit lines in Logs.
+📝 **E15**: D1–D4 results in a text file. 📸 **E16**: the audit lines in Logs.
 
 ## Part 9: Evidence checklist, and what to send me
 
@@ -319,7 +321,7 @@ Open the browser's developer tools (F12) → **Network** before C1.
 | E01–E02 | Target Active; whoami page | Screenshots |
 | E03 | `check:live-read` output | Text |
 | E04–E05 | App Active; app Deploy settings (not Variables) | Screenshots |
-| E06 | A1–A4 curl outputs | Text |
+| E06 | A1–A5 curl outputs | Text |
 | E07–E08 | Signed-in panel; `rate_limit_headers` log line | Screenshot + text |
 | E09–E14 | Start, one POST, Running, Stopped, service still present, new deployment ID | Screenshots |
 | E15–E16 | Leak checks; audit log lines | Text + screenshot |

@@ -11,6 +11,7 @@ const dep = (status: DeploymentStatus, minutesAgo = 0, extra: Partial<Deployment
   createdAt: new Date(Date.parse("2026-11-07T10:00:00Z") - minutesAgo * 60_000).toISOString(),
   statusUpdatedAt: null,
   stopped: false,
+  instances: status === "SUCCESS" ? ["RUNNING"] : [],
   ...extra,
 });
 const obs = (...deployments: DeploymentSnapshot[]): Observation => ({
@@ -48,6 +49,17 @@ describe("derivePhase: what we tell the user", () => {
     const d = dep("SUCCESS");
     const v = derive(obs(d), null);
     expect(v).toMatchObject({ phase: "running", primary: "stop", stop: { enabled: true, targetId: d.id }, start: { enabled: false } });
+  });
+
+  it.each(["RESTARTING", "CRASHED", "EXITED"])("SUCCESS with an instance %s → restarting, not running; Stop still available", (inst) => {
+    const d = dep("SUCCESS", 0, { instances: [inst] });
+    const v = derive(obs(d), null);
+    expect(v).toMatchObject({ phase: "restarting", headline: "Restarting", primary: "stop", stop: { enabled: true, targetId: d.id } });
+    expect(v.detail).toContain(inst);
+  });
+
+  it("unknown instance statuses don't change a healthy verdict (only known-bad ones do)", () => {
+    expect(derive(obs(dep("SUCCESS", 0, { instances: ["RUNNING", "SOMETHING_NEW"] })), null).phase).toBe("running");
   });
 
   it("SUCCESS but deploymentStopped (done outside this app) → not running", () => {

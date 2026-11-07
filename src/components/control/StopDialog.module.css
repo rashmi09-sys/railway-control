@@ -1,0 +1,52 @@
+.dialog {
+  width: min(460px, calc(100vw - 2 * var(--gutter)));
+  padding: 22px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--raised);
+  color: var(--text);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.5);
+}
+.dialog::backdrop {
+  background: rgb(8 7 12 / 0.7);
+}
+.dialog[open] {
+  animation: enter 140ms ease-out;
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+.title {
+  font-size: var(--t-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-bottom: 10px;
+}
+.body {
+  display: grid;
+  gap: 10px;
+  color: var(--text-2);
+}
+.body code {
+  color: var(--text);
+}
+.list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+.list strong {
+  color: var(--text);
+  font-weight: 500;
+}
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 22px;
+}

@@ -1,22 +1,23 @@
 import { redirect } from "next/navigation";
+import { Shell } from "@/components/control/Shell";
+import { TopBar } from "@/components/control/TopBar";
 import { LoginForm } from "@/components/LoginForm";
 import { isSignedIn } from "@/server/http";
+import styles from "./page.module.css";
 
 export const dynamic = "force-dynamic";
 
 export default async function Login() {
   if (await isSignedIn()) redirect("/");
   return (
-    <div className="shell shell--narrow">
-      <main className="panel" id="main">
-        <div className="brand brand--large">
-          <span className="brand__mark" aria-hidden="true" />
-          <span className="brand__name">Railway Control</span>
-        </div>
-        <p className="state__detail">Starts and stops one container on Railway. Owner access only.</p>
+    <Shell top={<TopBar signedIn={false} />} narrow>
+      <section className={styles.card} aria-labelledby="login-title">
+        <h1 id="login-title" className={styles.title}>
+          Sign in
+        </h1>
+        <p className={styles.text}>Start and stop one container on Railway. Owner access only.</p>
         <LoginForm />
-      </main>
-      <footer className="footer">Independent take-home. Not an official Railway product.</footer>
-    </div>
+      </section>
+    </Shell>
   );
 }
