@@ -163,24 +163,23 @@ Mock mode, `next start`, the same `SESSION_SECRET` across the restart; curl as t
 | Server killed and restarted | A **401**, B **401**. Before this fix, both would have been accepted again. |
 | New sign-in | 200 |
 
-## Handoff verification (local, 2026-11-07, commit `b797a3b`)
+## Handoff verification (local, 2026-11-07, commit `fa77c91`)
 
-A fresh clone was installed and built the way Railpack documents, then started with Railway-style variables. This is local evidence, **not** a Railway deployment.
+A fresh clone was installed and built the way Railpack documents, then started with Railway-style variables and a dummy token. This is local evidence, **not** a Railway deployment.
 
 | Check | Result |
 |---|---|
 | Fresh clone: tracked files | 125 |
 | `npm ci` (`NODE_ENV=production`, `NPM_CONFIG_PRODUCTION=false`, `CI=true`) | ✅ 388 packages |
 | `next build` with no app secrets set | ✅ |
-| `npm start` with `PORT=8137`, `RAILWAY_ENVIRONMENT_ID`, a dummy token, and target IDs | ✅ |
 | `/api/health` with `Host: healthcheck.railway.app` | ✅ `{"ok":true}` |
-| Headers on `/login` | ✅ CSP (`frame-ancestors 'none'`, `connect-src 'self'`), HSTS, `X-Frame-Options: DENY`, `nosniff` |
+| Headers on `/login`: CSP, HSTS, `X-Frame-Options: DENY`, `nosniff` | ✅ 4 of 4 |
 | Signed out: `/api/state`, start POST | ✅ 401, 401 |
-| Sign-in through an internal `Host` with `X-Forwarded-Host` | ✅ 200, `__Host-rc_session=…; Path=/; HttpOnly; SameSite=Strict; Secure` |
+| Sign-in through an internal `Host` with `X-Forwarded-Host` | ✅ 200, `__Host-rc_session=<v2 token>; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200; Secure` |
 | Sign-in from another Origin | ✅ 403 |
-| Railway unreachable from the sandbox | ✅ typed `network` error, no crash |
+| Live mode, Railway unreachable from the sandbox | ✅ `mode: live`, typed `network` error, no crash; no "Simulated" label anywhere |
 | Dummy token in the state JSON, login HTML, home HTML, server log | ✅ 0 in each |
-| `RAILWAY_MODE=mock` with `RAILWAY_ENVIRONMENT_ID` set | ✅ refused; the page shows a generic message, the log names the cause |
+| `RAILWAY_MODE=mock` with `RAILWAY_ENVIRONMENT_ID` set | ✅ refused: the page shows the generic message, the log names the cause |
 | `npm audit --omit=dev` | ✅ 0 vulnerabilities |
 
 ## Live evidence (fill in; leave ⏳ until seen)
