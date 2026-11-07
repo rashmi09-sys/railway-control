@@ -7,7 +7,7 @@ These are honest answers. Where something isn't proven, I say so, and you should
 1. **Sign in.** "Single owner. The Railway token never reaches the browser; `npm run check:bundle` proves it on every build."
 2. **Stopped.**
    - Point to the breadcrumb (project / environment / service), so it's clear which thing is being controlled.
-   - Point to the freshness pill: "Live, read 3s ago".
+   - Point to the freshness pill: "Live, read 3s ago". (In mock mode it says **Simulated**: "Live" is reserved for real Railway reads.)
    - Point to the raw `REMOVED` enum shown next to the human label.
    - Point to the sentence under Start that names the image and says usage is billed.
 3. **Start.**
@@ -48,7 +48,7 @@ These are honest answers. Where something isn't proven, I say so, and you should
 **What happens to an uncertain write?**
 - It is never retried and never assumed to have failed.
 - Start and Stop are blocked while the app looks for evidence: a new deployment ID, or the target going to REMOVING.
-- After 20 seconds the wording changes and the owner is offered **Allow actions again**. That decision is bound to the operation ID, re-checked against a fresh read, and logged, and the app keeps watching afterwards.
+- After 20 seconds the wording changes and the owner is offered **Allow actions again**, with a **Risk** line: pressing Start again could create a second deployment, and allowing actions sends nothing. That decision is bound to the operation ID, re-checked against a fresh read, and logged, and the app keeps watching afterwards. The decision never calls Railway. Only a later, explicit Start does.
 - One sentence: "Time changes the wording, never the conclusion."
 
 **How do you prevent duplicate deployments?**
@@ -78,7 +78,7 @@ These are honest answers. Where something isn't proven, I say so, and you should
 - The bundle scan checks for the token value and the header name.
 - It is never logged: errors carry Railway's message, never request headers.
 - The browser holds an HMAC session cookie (`__Host-`, HttpOnly, SameSite=Strict). Mutations also need a same-origin Origin header.
-- Sign-out revokes every session. That revocation is held in memory; rotating `SESSION_SECRET` is the durable version.
+- Sign-out revokes every session, and sessions are bound to the server process. A restart can't revive a signed-out cookie; the cost is signing in again after each deploy.
 
 **Why not Temporal, queues or a database?**
 - The hard problem is "did Railway apply it?". A workflow engine doesn't answer that without an idempotency key on Railway's side. It would retry *more* confidently, which is the opposite of what's needed.
@@ -126,6 +126,11 @@ These are honest answers. Where something isn't proven, I say so, and you should
   - error messages that named missing environment variables;
   - stale data still offering Stop;
   - `SUCCESS` shown as Running while the instance crash-looped.
+- In the final pass:
+  - after a restart, a signed-out cookie worked again until it expired;
+  - a sign-out didn't revoke a cookie issued in the same millisecond;
+  - mock mode showed a green **Live** pill and "Responding (HTTP 200)" for a request it never made;
+  - a refused stop (the deployment changed after you confirmed) was logged as "Sent deploymentRemove" although nothing was sent.
 - All of these are fixed and covered by tests.
 
 ## Things to say plainly

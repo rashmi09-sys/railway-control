@@ -10,6 +10,7 @@ import {
   leverLabel,
   phaseLabel,
   phaseTone,
+  sourceName,
 } from "@/components/presentation";
 import type { AuditEntry, ControlState, Phase, PhaseView, TargetService } from "@/domain/types";
 
@@ -35,7 +36,7 @@ function state(over: Partial<ControlState> = {}): ControlState {
   return {
     boot: "b",
     version: 1,
-    mode: "mock",
+    mode: "live",
     observation: {
       observedAt: AT,
       service: { image: "traefik/whoami:v1.12.0" } as unknown as TargetService,
@@ -86,6 +87,21 @@ describe("freshness: is what's on screen current?", () => {
   it("is Stale when the latest read failed but an earlier one succeeded", () => {
     expect(freshness(state({ error: { kind: "network", message: "", hint: "" } }), false)).toMatchObject({ label: "Stale", tone: "warn" });
   });
+  it("never says Live, and is never green, in mock mode: the data isn't from Railway", () => {
+    const mock = state({ mode: "mock" });
+    expect(freshness(mock, false)).toMatchObject({ label: "Simulated", tone: "idle", since: AT });
+    expect(freshness(mock, false).detail).toMatch(/Nothing here comes from Railway/);
+    expect(freshness(null, false, true).detail).toBe("Reading the simulated service.");
+    expect(freshness(null, false, false).detail).toBe("Reading the service from Railway.");
+  });
+  it("in mock mode, staleness still wins over the Simulated label", () => {
+    expect(freshness(state({ mode: "mock", error: { kind: "network", message: "", hint: "" } }), false).label).toBe("Stale");
+    expect(freshness(state({ mode: "mock" }), true).label).toBe("Offline");
+  });
+  it("names the data source", () => {
+    expect(sourceName(true)).toBe("the Railway simulation");
+    expect(sourceName(false)).toBe("Railway");
+  });
   it("is No data when no read has ever succeeded", () => {
     expect(freshness(state({ observation: null, error: { kind: "network", message: "", hint: "" } }), false)).toMatchObject({ label: "No data", since: null });
   });
@@ -119,7 +135,7 @@ describe("actionReason: every unavailable button says why", () => {
     expect(actionReason(s)).toEqual({ text: "A start is in progress. Start and Stop come back when Railway reports a settled state.", waitingSince: AT });
   });
   it("names the owner decision once it is offered", () => {
-    const s = state({ view: view({ phase: "reconciling", primary: null, start: { enabled: false, reason: "Waiting to confirm the previous request" }, acknowledge: { operationId: "op" } }) });
+    const s = state({ view: view({ phase: "reconciling", primary: null, start: { enabled: false, reason: "Waiting to confirm the previous request" }, acknowledge: { operationId: "op", risk: "r" } }) });
     expect(actionReason(s).text).toMatch(/until Railway confirms or you allow actions again/);
   });
   it("passes the server's block reason through when reads fail or are paused", () => {

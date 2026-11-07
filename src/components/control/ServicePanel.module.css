@@ -44,6 +44,13 @@
 .decisionNotice {
   color: var(--text);
 }
+.decisionRisk {
+  color: var(--text);
+}
+.decisionRisk strong {
+  color: var(--warn);
+  font-weight: 600;
+}
 .image {
   font-family: var(--mono);
   font-size: var(--t-xs);

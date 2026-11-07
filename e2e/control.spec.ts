@@ -42,6 +42,11 @@ test.describe.serial("Railway Control in mock mode", () => {
 
     await signIn(page);
     await expect(page.getByRole("note")).toContainText("Mock mode");
+    // Fresh simulated data is labelled as simulated, never as Live Railway data.
+    const topBar = page.getByRole("banner");
+    await expect(topBar).toContainText("Simulated");
+    await expect(topBar).not.toContainText("Live");
+    await expect(page.getByText("Last read from the Railway simulation")).toBeVisible();
     await expect(headline(page)).toHaveText("Stopped");
 
     // Double-click: one request.
@@ -69,7 +74,8 @@ test.describe.serial("Railway Control in mock mode", () => {
 
     await expect(headline(page)).toHaveText("Running", { timeout: 15_000 });
     await expect(page.getByTestId("raw-status")).toHaveText("SUCCESS");
-    await expect(page.getByText(/Responding \(HTTP 200\)/)).toBeVisible();
+    await expect(page.getByText("Simulated: responding")).toBeVisible(); // the mock probe makes no request
+    await expect(page.getByText(/Responding \(HTTP 200\)/)).toHaveCount(0);
 
     // Stop needs confirmation; Escape cancels and sends nothing.
     await stopBtn(page).click();
@@ -176,6 +182,8 @@ test.describe.serial("Railway Control in mock mode", () => {
 test.describe("an unconfirmed start (simulated timeout that never reaches Railway)", () => {
   test("stays blocked, then asks the owner instead of assuming failure", async ({ page }) => {
     test.setTimeout(60_000);
+    const starts: string[] = [];
+    page.on("request", (r) => r.method() === "POST" && r.url().endsWith("/api/container") && /"start"/.test(r.postData() ?? "") && starts.push(r.url()));
     await page.goto("http://localhost:3201/login");
     await page.getByLabel("Passphrase").fill(PASS);
     await page.getByRole("button", { name: "Sign in" }).click();
@@ -190,10 +198,15 @@ test.describe("an unconfirmed start (simulated timeout that never reaches Railwa
     await expect(headline(page)).toHaveText("Start not confirmed", { timeout: 30_000 });
     await expect(page.getByText(/doesn't prove the start failed/)).toBeVisible();
     await expect(startBtn(page)).toBeDisabled(); // time alone changes nothing
+    await expect(page.getByTestId("decision-risk")).toContainText("could create a second one");
+    await expect(page.getByTestId("decision-risk")).toContainText("sends nothing to Railway");
+    const startsBefore = starts.length;
 
     await page.getByRole("button", { name: "Allow actions again" }).click();
     await expect(headline(page)).toHaveText("Stopped");
     await expect(startBtn(page)).toBeEnabled();
     await expect(page.getByRole("list", { name: "Activity" }).getByRole("listitem").first()).toContainText("Owner decision");
+    await expect(page.getByRole("list", { name: "Activity" }).getByRole("listitem").first()).toContainText("Nothing was resent");
+    expect(starts.length).toBe(startsBefore); // allowing actions sent no start
   });
 });

@@ -1,6 +1,6 @@
 # Engineering decisions
 
-Twelve decisions that shaped the app. Each one covers the problem, the constraints, the options, the choice, the cost, how it can still go wrong, and what I'd do at a larger scale. Corrections made along the way are kept in the text. They show how the app was checked.
+Thirteen decisions that shaped the app. Each one covers the problem, the constraints, the options, the choice, the cost, how it can still go wrong, and what I'd do at a larger scale. Corrections made along the way are kept in the text. They show how the app was checked.
 
 Shorthand used below: **ambiguous write** means a mutation that got no clear answer (a timeout, a dropped connection, or a 5xx after sending). It may or may not have reached Railway.
 
@@ -64,12 +64,14 @@ Shorthand used below: **ambiguous write** means a mutation that got no clear ans
 1. The write is recorded as `unconfirmed`, and Start and Stop are blocked.
 2. Each later read looks for **evidence**: a deployment ID absent from the pre-write snapshot, or the stop target entering `REMOVING`. IDs are compared rather than timestamps, so clock skew doesn't matter.
 3. A **write epoch** prevents reads that began before the write returned from resolving it.
-4. After 20 seconds (unconfirmed), 60 seconds (accepted start not yet listed) or 120 seconds (accepted stop not removing), the *wording* changes. The owner is told plainly that this doesn't prove failure, and is offered **Allow actions again**.
+4. After 20 seconds (unconfirmed), 60 seconds (accepted start not yet listed) or 120 seconds (accepted stop not removing), the *wording* changes. The owner is told plainly that this doesn't prove failure, and is offered **Allow actions again**. Next to the button, a **Risk** line states what could still happen. For a start: "pressing Start again could create a second one". For both kinds: "allowing actions sends nothing to Railway". The risk text is part of `PhaseView.acknowledge`, so it can't be offered without it.
 5. That decision:
    - is bound to the operation ID it was shown for;
    - is refused with a 409 if a fresh read now finds evidence;
    - is logged.
 6. A **late-arrival watch** continues afterwards. If the deployment shows up, the log says so, and actions block again, because Railway now reports work in progress.
+
+**What "Allow actions again" does.** It only clears the pending operation in memory and logs the decision. It never calls Railway. A second mutation is sent only when the owner then presses Start or Stop, which is a new, explicit write with its own fresh read first. A test pins this: 20 minutes of polling after the decision still shows exactly one `serviceInstanceDeployV2`.
 
 **Guarantee, stated honestly.** At most one *app-initiated* write per click. The app also won't send a second write while it is unsure about the first. It cannot guarantee the first write ran exactly once.
 
@@ -131,7 +133,8 @@ Requests must be JSON (otherwise 415), at most 2 KB (otherwise 413), and contain
 - Mutations also require a same-origin `Origin` header.
 
 **Hardening added in this pass.**
-- **Sign-out revokes every session.** It records a not-before time, so a copied cookie stops working.
+- **Sign-out revokes every session.** It records a not-before time, so a copied cookie stops working. The check is inclusive: a cookie issued in the same millisecond as the sign-out is revoked too.
+- **Sessions are bound to the server process.** The cookie signature covers a random epoch chosen at startup and never sent to the browser. *An earlier version of this pass kept revocations in memory only, so after a restart a signed-out cookie worked again until it expired.* Now a restart invalidates every earlier cookie, so revocation can't be forgotten in a way that matters.
 - **Per-client login throttle.** 10 failures per 10 minutes per client, plus a global ceiling of 100. Previously a single global counter let one attacker lock the owner out. Client identity is `X-Real-IP`, which Railway's edge overwrites, and memory is bounded at 10,000 clients.
 - **Misconfiguration messages are generic** in the browser and specific in the server log. Before, they named the missing variables to anyone.
 
@@ -139,7 +142,15 @@ Requests must be JSON (otherwise 415), at most 2 KB (otherwise 413), and contain
 - Railway OAuth: right for multi-tenant, too much surface for one owner.
 - An auth provider or user table: there is no requirement for one.
 
-**Failure modes.** Revocation is held in memory, so a restart forgets it. An attacker holding a cookie copied *before* the restart could use it until it expires. Rotating `SESSION_SECRET` revokes everything durably.
+**Options for durable sign-out.**
+- **Process-bound sessions (chosen).** A restart signs everyone out. No storage, no new dependency, and nothing that a restart can lose.
+- **A revocation file on disk.** Railway's filesystem is ephemeral without a volume, so it would need a volume. It's more moving parts, and a subtle failure mode if the volume is missing.
+- **A database or Redis session store.** No other requirement justifies one.
+- **Rotate `SESSION_SECRET` on every sign-out.** This needs the app to write its own Railway variables.
+
+**Trade-off.** The owner signs in again after every deploy, restart or crash recovery. For a single-owner control panel, that is a small cost for revocation that can't be undone.
+
+**Failure modes.** With two replicas, a cookie from one would fail on the other. That is one more reason the app runs one replica (see Limitations in ARCHITECTURE.md). Rotating `SESSION_SECRET` still revokes everything.
 
 ## 8. Mock mode speaks GraphQL over the same transport
 
@@ -189,7 +200,19 @@ Mock mode is labelled on every screen. It is **refused at startup when `RAILWAY_
 
 **Trade-off.** CSS Modules mean about 1,000 lines of CSS across files. Each file still reads top to bottom.
 
-## 12. Security headers, with an honest CSP
+## 12. Mock mode never claims Railway as its source *(new in the final pass)*
+
+**Problem.** In mock mode, the freshness pill said **Live** in green, the details said "Last read from Railway", and the URL badge said "Responding (HTTP 200)", but no request was ever made. The amber banner said the opposite, so the page contradicted itself.
+
+**Chosen approach.**
+- "Live" is reserved for a fresh read from the real API. In mock mode the pill says **Simulated**, in grey, never green.
+- Source labels name **the Railway simulation**: the details row, the "not listed yet" text, the activity subtitle and the loading text.
+- The URL badge reads **Simulated: responding**, with no HTTP status, because no request was made.
+- The server tells the page about mock mode before any state loads, so the loading screen shows the banner too.
+
+**Trade-off kept on purpose.** Headlines and activity sentences ("Railway reports SUCCESS") use the same wording in both modes. Mock mode exists to exercise the exact copy the live app will show; a separate mock vocabulary would test text that never ships. The banner, the Simulated pill and the source labels identify the source on every screen.
+
+## 13. Security headers, with an honest CSP
 
 **Chosen approach.**
 - **In production:** a CSP with `default-src 'self'`, `connect-src 'self'` and `frame-ancestors 'none'`, plus HSTS.

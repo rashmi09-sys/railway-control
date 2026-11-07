@@ -18,20 +18,20 @@ import { useControlState } from "./useControlState";
  * The signed-in screen. Owns only UI state (which dialog is open); server
  * state comes from useControlState and is rendered as-is.
  */
-export function ControlPanel() {
+export function ControlPanel({ simulated }: { simulated: boolean }) {
   const client = useControlState();
   const { state, sending, offline } = client;
   const [confirmStopId, setConfirmStopId] = useState<string | null>(null);
   const requestStop = useCallback((id: string) => setConfirmStopId(id), []);
   const { act } = client; // stable: useCallback inside the hook
 
-  const fresh = freshness(state, offline);
+  const fresh = freshness(state, offline, state ? state.mode === "mock" : simulated);
   const top = <TopBar service={state?.observation?.service} fresh={fresh} />;
 
   if (!state) {
     return (
-      <Shell top={top}>
-        {client.serverError ? <NoData error={client.serverError} onRetry={client.refresh} /> : <Loading offline={offline} />}
+      <Shell mock={simulated} top={top}>
+        {client.serverError ? <NoData error={client.serverError} onRetry={client.refresh} /> : <Loading offline={offline} simulated={simulated} />}
       </Shell>
     );
   }
@@ -77,7 +77,7 @@ export function ControlPanel() {
             requestStop={requestStop}
           />
           <Details state={state} />
-          <Activity entries={state.audit} />
+          <Activity entries={state.audit} simulated={state.mode === "mock"} />
           <StopDialog
             open={confirmStopId !== null}
             serviceName={observation.service.serviceName}
@@ -116,7 +116,7 @@ function NoData({ error, onRetry }: { error: ErrorView | null; onRetry: () => vo
 }
 
 /** Same geometry as the loaded panel, so nothing jumps when data arrives. */
-function Loading({ offline }: { offline: boolean }) {
+function Loading({ offline, simulated }: { offline: boolean; simulated: boolean }) {
   return (
     <section className={styles.skeleton} aria-busy="true" aria-labelledby="loading-label">
       <div className={styles.skHead}>
@@ -129,7 +129,7 @@ function Loading({ offline }: { offline: boolean }) {
         <span className={styles.sk} style={{ width: "min(420px, 100%)", height: 14 }} />
         <span className={styles.sk} style={{ width: 128, height: 36, marginTop: 6 }} />
         <p id="loading-label" className={styles.skLabel} role="status">
-          {offline ? "Can't reach this app's server. Retrying…" : "Reading the service from Railway…"}
+          {offline ? "Can't reach this app's server. Retrying…" : simulated ? "Reading the simulated service…" : "Reading the service from Railway…"}
         </p>
       </div>
     </section>

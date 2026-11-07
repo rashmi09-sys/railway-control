@@ -46,13 +46,18 @@ export interface Freshness {
 }
 
 /**
- * Is what's on screen current? Answers the first question a careful operator
- * asks before trusting a status.
+ * Is what's on screen current, and where is it from? Answers the first
+ * question a careful operator asks before trusting a status. "Live" is
+ * reserved for a fresh read from the real Railway API.
  */
-export function freshness(s: ControlState | null, offline: boolean): Freshness {
+export function freshness(s: ControlState | null, offline: boolean, simulated = s?.mode === "mock"): Freshness {
   const since = s?.observation?.observedAt ?? null;
   if (offline) return { tone: "err", label: "Offline", detail: "This app's server isn't answering. Showing the last data received.", since };
-  if (!s) return { tone: "idle", label: "Connecting", detail: "Reading the service from Railway.", since: null };
+  if (!s) return { tone: "idle", label: "Connecting", detail: simulated ? "Reading the simulated service." : "Reading the service from Railway.", since: null };
+  // Mock mode: fresh data, but none of it is from Railway. Never green, never "Live".
+  if (simulated && !s.error && !s.rateLimitedUntil) {
+    return { tone: "idle", label: "Simulated", detail: "Mock mode: the latest state of the Railway simulation in this server. Nothing here comes from Railway.", since };
+  }
   if (s.rateLimitedUntil) return { tone: "warn", label: "Paused", detail: "Railway's API rate limit was reached. Reads resume automatically.", since };
   if (s.error && since) return { tone: "warn", label: "Stale", detail: "The latest read from Railway failed. Showing the last successful read.", since };
   if (s.error) return { tone: "err", label: "No data", detail: "No successful read from Railway yet.", since: null };
@@ -118,3 +123,6 @@ export function lastAction(audit: AuditEntry[]): { entry: AuditEntry; title: str
   if (!entry) return null;
   return { entry, title: auditTitle(entry), tone: auditTone(entry) };
 }
+
+/** Where the panel's data comes from, for labels that name the source. */
+export const sourceName = (simulated: boolean): string => (simulated ? "the Railway simulation" : "Railway");

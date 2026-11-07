@@ -102,6 +102,9 @@ export function ServicePanel({ state, view, sending, refreshing, act, refresh, r
               Check this service&rsquo;s deployments in Railway{live ? "" : " (mock mode has no dashboard)"}. If nothing new is there, you can allow
               actions again. This app keeps watching either way, and anything that turns up later will appear here.
             </p>
+            <p className={styles.decisionRisk} data-testid="decision-risk">
+              <strong>Risk:</strong> {view.acknowledge.risk}
+            </p>
           </Callout>
         )}
 

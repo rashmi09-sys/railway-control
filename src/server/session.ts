@@ -1,12 +1,19 @@
 import "server-only";
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 /**
  * Single-owner session: a passphrase exchanges for an HMAC-signed, expiring
  * cookie. No user table, no session store.
  *
- * Token format: v1.<expiresAtMs>.<base64url(hmac-sha256(secret, "v1.<expiresAtMs>"))>
+ * Token format: v2.<expiresAtMs>.<base64url(hmac-sha256(secret, "v2.<processEpoch>.<expiresAtMs>"))>
  * Issued-at is implied: expiresAt − SESSION_TTL_MS.
+ *
+ * Sessions are bound to this server process. The signature covers a random
+ * epoch chosen at startup and never sent to the browser, so a restart or
+ * redeploy invalidates every cookie issued before it. That is what makes
+ * sign-out durable without a session store: revocations are kept in memory
+ * (below), and the cookies they revoked can't outlive the memory that
+ * revoked them. The cost: the owner signs in again after each restart.
  */
 export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
@@ -19,28 +26,38 @@ export function sessionCookieName(secure: boolean): string {
   return secure ? "__Host-rc_session" : "rc_session";
 }
 
+const epochHolder = globalThis as { __rcSessionEpoch?: string };
+const processEpoch = () => (epochHolder.__rcSessionEpoch ??= randomBytes(16).toString("base64url"));
+
+/** Test hook: behave as a freshly started process. */
+export function simulateRestartForTests(): void {
+  epochHolder.__rcSessionEpoch = undefined;
+  revocation.__rcSessionsNotBefore = undefined;
+}
+
 export function createSessionToken(secret: string, now = Date.now()): string {
-  const payload = `v1.${now + SESSION_TTL_MS}`;
-  return `${payload}.${sign(secret, payload)}`;
+  const expiresAt = String(now + SESSION_TTL_MS);
+  return `v2.${expiresAt}.${sign(secret, `v2.${processEpoch()}.${expiresAt}`)}`;
 }
 
 /**
- * @param notBefore sessions issued before this moment are rejected (see revokeSessions).
+ * @param notBefore sessions issued at or before this moment are rejected (see revokeSessions).
  */
 export function verifySessionToken(token: string | undefined, secret: string, now = Date.now(), notBefore = 0): boolean {
   if (!token) return false;
   const parts = token.split(".");
-  if (parts.length !== 3 || parts[0] !== "v1") return false;
+  if (parts.length !== 3 || parts[0] !== "v2") return false;
   const expiresAt = Number(parts[1]);
   if (!Number.isFinite(expiresAt) || expiresAt <= now) return false;
-  if (expiresAt - SESSION_TTL_MS < notBefore) return false;
-  return safeEqual(sign(secret, `v1.${parts[1]}`), parts[2] ?? "");
+  if (expiresAt - SESSION_TTL_MS <= notBefore) return false; // issued at or before a sign-out
+  return safeEqual(sign(secret, `v2.${processEpoch()}.${parts[1]}`), parts[2] ?? "");
 }
 
 /**
  * Sign-out ends every session issued so far, not just the browser that clicked
- * it, so a copied cookie stops working too. Held in memory: a restart forgets
- * it, so rotate SESSION_SECRET for a revocation that must survive restarts.
+ * it, so a copied cookie stops working too. Held in memory; a restart forgets
+ * it, but also invalidates every earlier cookie (see the process epoch above),
+ * so nothing that was signed out can come back.
  */
 const revocation = globalThis as { __rcSessionsNotBefore?: number };
 export const sessionsNotBefore = () => revocation.__rcSessionsNotBefore ?? 0;

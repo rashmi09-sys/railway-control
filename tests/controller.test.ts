@@ -166,6 +166,24 @@ describe("ambiguous writes are reconciled by reading, never retried", () => {
     expect(h.count("ControlStart")).toBe(1); // deciding sends nothing to Railway
   });
 
+  it("allowing actions again never resends: only an explicit Start sends a second mutation", async () => {
+    const h = harness();
+    h.fault("ControlStart", async () => Promise.reject(timeoutError()));
+    const s = await h.controller.start();
+    expect(s.audit[0]).toMatchObject({ outcome: "unconfirmed" });
+    expect(s.audit[0]?.detail).toBe("No clear answer from Railway (Railway did not respond within 10s), so it may or may not have been applied. Not retrying; checking Railway instead.");
+    h.advance(25_000);
+    const decided = await h.controller.acknowledge(s.pending!.id);
+    expect(decided.audit[0]?.detail).toMatch(/Nothing was resent\. If it did reach Railway, its deployment may still appear/);
+    for (let i = 0; i < 20; i++) {
+      h.advance(60_000);
+      await h.read();
+    }
+    expect(h.count("ControlStart")).toBe(1); // twenty minutes of polling: still one
+    await h.controller.start(); // the owner presses Start
+    expect(h.count("ControlStart")).toBe(2);
+  });
+
   it("owner decision is refused if a fresh read finds the deployment after all", async () => {
     const h = harness();
     let lost: Parameters<Transport>[0] | null = null;
@@ -294,6 +312,8 @@ describe("stop", () => {
     expect(err.status).toBe(409);
     expect(err.view.message).toMatch(/changed after you confirmed/);
     expect(h.count("ControlStop")).toBe(0);
+    // Nothing was sent, so the activity log must not say it was.
+    expect((await h.read()).audit.filter((e) => e.action === "stop")).toEqual([]);
   });
 
   it("start → stop → start again works end to end", async () => {

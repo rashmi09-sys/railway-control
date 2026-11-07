@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DECISION_AFTER_MS, derivePhase } from "@/domain/phase";
+import { DECISION_AFTER_MS, derivePhase, RISK } from "@/domain/phase";
 import { buildRail } from "@/domain/rail";
 import type { DeploymentStatus } from "@/domain/status";
 import type { ControlState, DeploymentSnapshot, Observation, PendingOperation } from "@/domain/types";
@@ -142,7 +142,21 @@ describe("derivePhase: time only changes what we say, never what we assume", () 
     const before = derive(obs(), unconfirmedStart, NOW + DECISION_AFTER_MS.unconfirmed - 1);
     const after = derive(obs(), unconfirmedStart, NOW + DECISION_AFTER_MS.unconfirmed);
     expect(before.acknowledge).toBeNull();
-    expect(after.acknowledge).toEqual({ operationId: OP });
+    expect(after.acknowledge).toEqual({ operationId: OP, risk: RISK.unconfirmedStart });
+  });
+
+  it("every decision states the residual risk, and that deciding sends nothing", () => {
+    const stuck = dep("SUCCESS");
+    const cases: [PendingOperation, Observation, number, string][] = [
+      [unconfirmedStart, obs(), NOW + 20_000, RISK.unconfirmedStart],
+      [{ id: OP, kind: "start", state: "accepted", deploymentId: "missing", requestedAt: at }, obs(), NOW + 60_000, RISK.acceptedStart],
+      [{ id: OP, kind: "stop", state: "unconfirmed", deploymentId: stuck.id, requestedAt: at }, obs(stuck), NOW + 20_000, RISK.stop],
+      [{ id: OP, kind: "stop", state: "accepted", deploymentId: stuck.id, requestedAt: at }, obs(stuck), NOW + 120_000, RISK.stop],
+    ];
+    for (const [p, o, t, risk] of cases) expect(derive(o, p, t).acknowledge).toEqual({ operationId: OP, risk });
+    expect(RISK.unconfirmedStart).toMatch(/could create a second one/);
+    expect(RISK.acceptedStart).toMatch(/could create a second one/);
+    for (const r of Object.values(RISK)) expect(r).toMatch(/sends nothing to Railway/);
   });
 
   it("accepted start not yet listed: decision offered after 60s, actions still blocked", () => {

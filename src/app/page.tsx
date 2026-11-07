@@ -12,7 +12,8 @@ export const dynamic = "force-dynamic";
 export default async function Home() {
   if (configProblem()) return <ConfigProblem />;
   if (!(await isSignedIn())) redirect("/login");
-  return <ControlPanel />;
+  // Known on the server before any state loads, so even the loading screen says "simulated".
+  return <ControlPanel simulated={process.env.RAILWAY_MODE === "mock"} />;
 }
 
 /**

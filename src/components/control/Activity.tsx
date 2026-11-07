@@ -11,7 +11,7 @@ const VISIBLE = 5;
  * observed afterwards. In memory, so it covers this server process only; the
  * durable copy is the `{"evt":"audit"}` lines in Railway's logs.
  */
-export function Activity({ entries }: { entries: AuditEntry[] }) {
+export function Activity({ entries, simulated = false }: { entries: AuditEntry[]; simulated?: boolean }) {
   if (entries.length === 0) return null;
   const recent = entries.slice(0, VISIBLE);
   const earlier = entries.slice(VISIBLE);
@@ -21,7 +21,7 @@ export function Activity({ entries }: { entries: AuditEntry[] }) {
         <h2 id="activity-title" className={styles.title}>
           Activity
         </h2>
-        <span className={styles.sub}>Since this server started, newest first</span>
+        <span className={styles.sub}>{simulated ? "Since this server started, against the Railway simulation, newest first" : "Since this server started, newest first"}</span>
       </div>
       <ol className={styles.log} aria-label="Activity">
         {recent.map(row)}

@@ -95,7 +95,11 @@ export interface PhaseView {
    * enough that the owner may decide to stop waiting. Never offered while
    * Railway shows the operation progressing.
    */
-  acknowledge: { operationId: string } | null;
+  acknowledge: {
+    operationId: string;
+    /** What could still happen if the owner proceeds: shown next to the button, never hidden. */
+    risk: string;
+  } | null;
 }
 
 export type Reachability =

@@ -26,6 +26,20 @@ export const DECISION_AFTER_MS = {
 } as const;
 
 /**
+ * Said next to "Allow actions again", every time it's offered. Allowing actions
+ * never resends anything; the residual risk is a *second, owner-initiated*
+ * write while the first may still land.
+ */
+export const RISK = {
+  unconfirmedStart:
+    "If the first request did reach Railway, its deployment may still appear, and pressing Start again could create a second one. Allowing actions sends nothing to Railway: nothing is retried, and Start is only sent if you press it.",
+  acceptedStart:
+    "Railway already accepted this start, so its deployment may still appear. Pressing Start again could create a second one. Allowing actions sends nothing to Railway: nothing is retried, and Start is only sent if you press it.",
+  stop:
+    "If the stop did reach Railway, the deployment may still be removed. Allowing actions sends nothing to Railway: the stop isn't resent, and Stop is only sent again if you press it.",
+} as const;
+
+/**
  * The one place where "what Railway reported" becomes "what we tell the user".
  * Pure: same inputs, same output. Every branch is covered in tests/phase.test.ts.
  *
@@ -42,13 +56,13 @@ export function derivePhase(obs: Observation, pending: PendingOperation | null, 
   const inFlight = deps.find((d) => isInProgress(d.status)) ?? null;
   const removing = deps.find((d) => d.status === "REMOVING") ?? null;
   const waited = pending ? now - Date.parse(pending.requestedAt) : 0;
-  const offerDecisionAfter = (ms: number) => (pending && waited >= ms ? { operationId: pending.id } : null);
+  const offerDecisionAfter = (ms: number, risk: string) => (pending && waited >= ms ? { operationId: pending.id, risk } : null);
 
   // 1. We sent a write and don't know whether it landed. Block everything until
   //    Railway shows evidence or the owner decides.
   if (pending?.state === "unconfirmed") {
-    const decision = offerDecisionAfter(DECISION_AFTER_MS.unconfirmed);
     const isStart = pending.kind === "start";
+    const decision = offerDecisionAfter(DECISION_AFTER_MS.unconfirmed, isStart ? RISK.unconfirmedStart : RISK.stop);
     return view("reconciling", {
       headline: decision ? `${isStart ? "Start" : "Stop"} not confirmed` : "Confirming with Railway",
       detail: isStart
@@ -72,7 +86,7 @@ export function derivePhase(obs: Observation, pending: PendingOperation | null, 
     const target = byId(pending.deploymentId);
     if (target && target.status !== "REMOVED") {
       const removingNow = target.status === "REMOVING";
-      const decision = removingNow ? null : offerDecisionAfter(DECISION_AFTER_MS.acceptedStopNotRemoving);
+      const decision = removingNow ? null : offerDecisionAfter(DECISION_AFTER_MS.acceptedStopNotRemoving, RISK.stop);
       return view("stopping", {
         headline: removingNow ? "Removing deployment" : "Stop requested",
         detail: removingNow
@@ -90,7 +104,7 @@ export function derivePhase(obs: Observation, pending: PendingOperation | null, 
   if (pending?.kind === "start") {
     const target = byId(pending.deploymentId);
     if (!target) {
-      const decision = offerDecisionAfter(DECISION_AFTER_MS.acceptedStartNotListed);
+      const decision = offerDecisionAfter(DECISION_AFTER_MS.acceptedStartNotListed, RISK.acceptedStart);
       return view("starting", {
         headline: "Start requested",
         detail: "Railway accepted the request and returned a deployment ID. Waiting for Railway to list it.",
@@ -200,7 +214,7 @@ interface ViewInput {
   /** Deployment that Stop would remove. Only set in phases where Stop makes sense. */
   stopTarget?: string;
   notice?: string | null;
-  acknowledge?: { operationId: string } | null;
+  acknowledge?: PhaseView["acknowledge"];
 }
 
 const PRIMARY: Record<Phase, "start" | "stop" | null> = {

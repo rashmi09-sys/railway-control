@@ -60,7 +60,7 @@ npm run check
 ```
 Tests  104 passed (104)
 ✓ Compiled successfully
-Client bundle clean: 39 files scanned, 7 forbidden strings absent.
+Client bundle clean: 41 files scanned, 7 forbidden strings absent.
 ```
 
 **Optional: see the app with simulated Railway.** Create a file called `.env.local` in the `railway-control` folder containing:
@@ -71,7 +71,7 @@ OWNER_PASSPHRASE=local-demo-passphrase
 SESSION_SECRET=local-demo-session-secret-0123456789abcdef
 ```
 
-Then run `npm run dev`, open http://localhost:3000 and sign in with `local-demo-passphrase`. An amber **Mock mode** banner shows it's simulated. Press Ctrl+C to stop. `.env.local` is git-ignored, and mock mode refuses to run on Railway.
+Then run `npm run dev`, open http://localhost:3000 and sign in with `local-demo-passphrase`. An amber **Mock mode** banner shows it's simulated, and the top bar says **Simulated** (never **Live**, which means a real Railway read). Press Ctrl+C to stop. `.env.local` is git-ignored, and mock mode refuses to run on Railway.
 
 ---
 
@@ -310,9 +310,10 @@ Open the browser's developer tools (F12) → **Network** before C1.
 | D1 | DevTools → Network: open a few `/api/state` responses and the page itself, and search (Ctrl+F) for the first 8 characters of your token | Not found |
 | D2 | App service → **Logs** | `{"evt":"audit",…}` lines for each action, no token, no stack traces |
 | D3 | `curl -s https://<app-domain>/login \| grep -c backboard` | `0`. The browser never talks to Railway directly. |
-| D4 | Sign in on two browsers (say, a normal and a private window). Press **Sign out** in one, then press **Refresh** in the other. | The other window is sent back to sign-in: signing out ends every session. (This is kept in memory: after an app restart, older sessions work again until they expire. Rotating `SESSION_SECRET` ends them for good.) |
+| D4 | Sign in on two browsers (say, a normal and a private window). Press **Sign out** in one, then press **Refresh** in the other. | The other window is sent back to sign-in: signing out ends every session. |
+| D5 | Note a session cookie's behaviour across a redeploy: while signed in, redeploy the app (Deployments → ⋯ → Redeploy), then press **Refresh** | You're sent to sign-in. Sessions are bound to the running process, so a restart signs everyone out, and no signed-out cookie can come back. |
 
-📝 **E15**: D1–D4 results in a text file. 📸 **E16**: the audit lines in Logs.
+📝 **E15**: D1–D5 results in a text file. 📸 **E16**: the audit lines in Logs.
 
 ## Part 9: Evidence checklist, and what to send me
 
@@ -348,5 +349,5 @@ Delete both projects; the delete option is at the bottom of each project's **Set
 | *Running* but **Not responding** | The whoami domain's port isn't 8080, or the domain was generated before the variables. Edit the domain's port or regenerate it. |
 | Unauthorized banner in the app | Token revoked, for another environment, or pasted with a space. Replace it under Variables. |
 | Rate-limit banner | Free plan, or many open tabs. The app pauses itself until Railway's `Retry-After`. |
-| *Start not confirmed* | A start got no clear answer. Check the target's Deployments in Railway; if nothing new is there, click **Allow actions again**. The app never retries by itself. |
+| *Start not confirmed* | A start got no clear answer. Check the target's Deployments in Railway; if nothing new is there, click **Allow actions again**. That sends nothing. If the first request did reach Railway, pressing Start afterwards could create a second deployment, so check first. The app never retries by itself. |
 | Settings show a "config file" icon | An old `railway.json` is being read. This repo has none (Railway deprecated it), so check you deployed the latest commit. |

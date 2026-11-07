@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseCommand } from "@/server/command";
 import { SESSION_COOKIE } from "@/server/http";
-import { createSessionToken, LoginThrottle, passphraseMatches, SESSION_TTL_MS, verifySessionToken } from "@/server/session";
+import { createSessionToken, LoginThrottle, passphraseMatches, SESSION_TTL_MS, simulateRestartForTests, verifySessionToken } from "@/server/session";
 
 const SECRET = "test-session-secret-0123456789abcdefghijkl";
 const PASS = "correct horse battery staple";
@@ -42,7 +42,9 @@ describe("mutation route is protected", () => {
   });
 
   it("401 with a forged or expired session cookie", async () => {
-    jar.set(SESSION_COOKIE, "v1.99999999999999.forged");
+    jar.set(SESSION_COOKIE, "v2.99999999999999.forged");
+    expect((await container.POST(post("/api/container", { action: "start" }))).status).toBe(401);
+    jar.set(SESSION_COOKIE, "v1.99999999999999.forged"); // the retired format is refused too
     expect((await container.POST(post("/api/container", { action: "start" }))).status).toBe(401);
     jar.set(SESSION_COOKIE, createSessionToken(SECRET, Date.now() - SESSION_TTL_MS - 1));
     expect((await container.POST(post("/api/container", { action: "start" }))).status).toBe(401);
@@ -185,10 +187,30 @@ describe("session primitives", () => {
     expect((t as unknown as { perClient: Map<string, number[]> }).perClient.size).toBe(100);
   });
 
+  it("a signed-out cookie stays dead across a server restart (sessions are bound to the process)", async () => {
+    const before = createSessionToken(SECRET);
+    jar.set(SESSION_COOKIE, before);
+    await session.DELETE(new Request("http://app.test/api/session", { method: "DELETE", headers: { host: "app.test", origin: "http://app.test" } }));
+    expect((await state.GET(new Request("http://app.test/api/state"))).status).toBe(401);
+
+    simulateRestartForTests(); // in-memory revocation is gone…
+    expect((await state.GET(new Request("http://app.test/api/state"))).status).toBe(401); // …and the cookie still fails
+    expect(verifySessionToken(before, SECRET, Date.now(), 0)).toBe(false);
+
+    // Any cookie from before a restart fails, signed out or not; a new sign-in works.
+    const unrevoked = createSessionToken(SECRET);
+    simulateRestartForTests();
+    expect(verifySessionToken(unrevoked, SECRET)).toBe(false);
+    const res = await session.POST(post("/api/session", { passphrase: PASS }));
+    jar.set(SESSION_COOKIE, (res.headers.get("set-cookie") ?? "").split(";")[0]!.split("=").slice(1).join("="));
+    expect((await state.GET(new Request("http://app.test/api/state"))).status).toBe(200);
+  });
+
   it("revocation: tokens issued before notBefore are rejected", () => {
     const t = createSessionToken(SECRET, 1000);
     expect(verifySessionToken(t, SECRET, 2000, 999)).toBe(true);
     expect(verifySessionToken(t, SECRET, 2000, 1001)).toBe(false);
+    expect(verifySessionToken(t, SECRET, 2000, 1000)).toBe(false); // issued in the same millisecond as the sign-out
   });
 });
 

@@ -95,7 +95,8 @@ schema/        Railway's GraphQL schema (validated against in tests)
 ## Limitations
 
 - **Single process.** Locking and pending state are in memory, so the service must run **1 replica** (Railway's default; DEPLOY.md Part 7 has you confirm it). Two replicas could race on simultaneous starts.
-- **In-memory state is lost on restart:** the activity list, an unconfirmed write, and sign-out revocations. Railway's logs hold the durable `{"evt":"audit"}` lines; rotating `SESSION_SECRET` ends sessions durably.
+- **In-memory state is lost on restart:** the activity list and an unconfirmed write. Railway's logs hold the durable `{"evt":"audit"}` lines.
+- **A restart or redeploy signs you out.** Sessions are bound to the server process, so a signed-out cookie can never work again after a restart.
 - **CSP allows inline scripts**, because Next's App Router inlines its bootstrap. No third-party script and no user HTML is rendered, and `connect-src 'self'` limits what injected script could reach.
 - **At most one app-initiated write per click, not exactly-once.** Railway documents no idempotency key for these mutations.
 - **Statuses shorter than a poll interval (3s) don't appear on the timeline.** This is stated under the timeline.

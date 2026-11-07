@@ -47,6 +47,10 @@ Unit and integration tests drive the simulated Railway with a manual clock and p
 | 22 | The UI vocabulary drifts from the server contract | `presentation.test.ts` | Every phase has a tone and label; only *running* is green; freshness (Live/Stale/Paused/Offline/No data); every unavailable button has a visible reason |
 | 23 | A hung request freezes the UI | `useControlState.ts` (**not automated**; reviewed, and the *Offline* rendering is in the d16 screenshot) | Polls give up after 15s (→ *Offline*), actions after 45s with an explicit message; nothing is resent |
 | 24 | Missing security headers | e2e | CSP (`frame-ancestors 'none'`, `connect-src 'self'`), `X-Frame-Options: DENY`, `nosniff` on a production build; 405 on a wrong method |
+| 25 | A signed-out cookie works again after a restart | `routes.test.ts`, real-process check below | Sessions are bound to the process: after a restart, signed-out and other earlier cookies are 401, and a new sign-in works. A cookie issued in the same millisecond as a sign-out is revoked; the retired `v1` format is refused. |
+| 26 | Mock data presented as Railway data | `presentation.test.ts`, e2e | Mock mode is never **Live** and never green: it shows **Simulated**, "Last read from the Railway simulation" and "Simulated: responding" (no fake HTTP 200). Staleness and Offline still take priority. |
+| 27 | "Allow actions again" hides the duplicate risk or resends | `phase.test.ts`, `controller.test.ts`, e2e | Every decision carries its risk text (all four cases); 20 min of polling after the decision → still 1 `serviceInstanceDeployV2`; only an explicit Start sends a 2nd; e2e: risk visible, 0 start POSTs from the decision, activity says "Nothing was resent" |
+| 28 | Activity says a write was sent when it wasn't | `controller.test.ts` | A stop refused because the deployment changed records no "Sent deploymentRemove"; the unconfirmed record says "may or may not have been applied" |
 
 ### Ambiguous writes (risk 10) in detail
 
@@ -66,15 +70,15 @@ Unit and integration tests drive the simulated Railway with a manual clock and p
 
 Recorded 2026-11-07 (IST), Node 22.23.4, Next.js 16.4.5, Chrome for Testing 153.
 
-| Gate | Before this pass | After |
-|---|---|---|
-| `npm run typecheck` | ✅ 0 errors | ✅ 0 errors (strict, `noUncheckedIndexedAccess`) |
-| `npm run lint` | ✅ 0 problems | ✅ 0 problems (`--max-warnings=0`) |
-| `npm test` | ✅ 104 passed, 7 files | ✅ **140 passed, 8 files** (no test removed; the ones that changed were updated for the new cookie name and throttle signature) |
-| `npm run build` | ✅ | ✅ clean production build |
-| `npm run check:bundle` | ✅ 39 files | ✅ 41 files scanned, 7 forbidden strings absent |
-| `npm run e2e` | ✅ 6 passed ×3 | ✅ **9 passed, three consecutive runs** |
-| Console errors across captured UI states | 0 of 13 | **0 of 26** (17 desktop, 9 phone) |
+| Gate | Before the excellence pass | Excellence pass (`b797a3b`) | Final pass |
+|---|---|---|---|
+| `npm run typecheck` | ✅ 0 errors | ✅ 0 errors | ✅ 0 errors (strict, `noUncheckedIndexedAccess`) |
+| `npm run lint` | ✅ 0 problems | ✅ 0 problems | ✅ 0 problems (`--max-warnings=0`) |
+| `npm test` | ✅ 104 passed, 7 files | ✅ 140 passed, 8 files | ✅ **146 passed, 8 files**. No test removed. Changed assertions: a decision now includes its risk text, and the presentation fixture moved from mock to live mode, with mock covered separately. |
+| `npm run build` | ✅ | ✅ | ✅ clean production build |
+| `npm run check:bundle` | ✅ 39 files | ✅ 41 files | ✅ 41 files scanned, 7 forbidden strings absent |
+| `npm run e2e` | ✅ 6 passed ×3 | ✅ 9 passed ×3 | ✅ **9 passed, three consecutive runs (27/27)**, with new assertions in 2 of them |
+| Console errors across captured UI states | 0 of 13 | 0 of 26 | **0 of 26** (17 desktop, 9 phone) |
 
 E2E covers:
 - the login gate (401/403) and a wrong passphrase;
@@ -147,6 +151,17 @@ A fresh copy of exactly the committed files was built and run the way Railpack d
 | Dev dependencies pruned, then `npm start` | ✅ `/api/health` 200, `/login` 200 |
 | `npm audit --omit=dev` | ✅ 0 vulnerabilities |
 | `npm audit` (including dev) | ⚠️ 8 moderate, all `minimatch` via `eslint-config-next`'s lint plugins. Never executed at runtime. npm's fix is a downgrade to `eslint-config-next@15` (breaking), so not applied. |
+
+## Session restart check (real processes, production build, 2026-11-07)
+
+Mock mode, `next start`, the same `SESSION_SECRET` across the restart; curl as two browsers, A and B.
+
+| Step | Result |
+|---|---|
+| A signed in | `/api/state` 200 |
+| A signs out | A 401, B 401 (sign-out ends every session) |
+| Server killed and restarted | A **401**, B **401**. Before this fix, both would have been accepted again. |
+| New sign-in | 200 |
 
 ## Handoff verification (local, 2026-11-07, commit `b797a3b`)
 

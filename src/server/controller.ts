@@ -244,15 +244,17 @@ export class ContainerController {
    *   If something else is running now, we refuse rather than stop the wrong thing.
    */
   stop(expectedDeploymentId: string): Promise<ControlState> {
-    return this.write("stop", async (_obs, view) => {
-      const targetId = view.stop.targetId;
-      if (targetId !== expectedDeploymentId) {
+    const precheck = (view: ReturnType<typeof derivePhase>) => {
+      if (view.stop.targetId !== expectedDeploymentId) {
         throw new ActionRefused(409, {
           kind: "conflict",
           message: "The running deployment changed after you confirmed.",
           hint: "Review the current state and confirm again.",
         });
       }
+    };
+    return this.write("stop", async () => {
+      const targetId = expectedDeploymentId;
       const requestedAt = iso(this.now());
       try {
         const { data } = await this.mutate("ControlStop", STOP_MUTATION, { id: targetId });
@@ -264,7 +266,7 @@ export class ContainerController {
         }
         throw err;
       }
-    });
+    }, precheck);
   }
 
   private async write(
@@ -273,6 +275,8 @@ export class ContainerController {
       obs: Observation,
       view: ReturnType<typeof derivePhase>,
     ) => Promise<{ op: PendingOperation; knownIds: ReadonlySet<string>; err?: RailwayApiError }>,
+    /** Refusals that must happen before anything is recorded as sent. */
+    precheck?: (view: ReturnType<typeof derivePhase>) => void,
   ): Promise<ControlState> {
     if (this.writeLocked) {
       throw new ActionRefused(409, { kind: "conflict", message: "Another action is being sent.", hint: "Wait for it to finish." });
@@ -295,7 +299,9 @@ export class ContainerController {
       if (!availability.enabled) {
         throw new ActionRefused(409, { kind: "conflict", message: availability.reason ?? "Not allowed right now.", hint: "The view has been refreshed." });
       }
+      precheck?.(view);
 
+      // Recorded immediately before the one mutation call: every "Sent" entry was really sent.
       this.record({ action: kind, outcome: "attempted", detail: `Sent ${kind === "start" ? "serviceInstanceDeployV2" : "deploymentRemove"}` });
       let result;
       try {
@@ -317,7 +323,7 @@ export class ContainerController {
       if (result.op.state === "accepted") {
         this.record({ action: kind, outcome: "accepted", deploymentId: id, detail: kind === "start" ? "Railway accepted the start and returned this deployment ID" : "Railway accepted the stop" });
       } else {
-        this.record({ action: kind, outcome: "unconfirmed", deploymentId: id, detail: `${result.err?.message ?? "No clear answer."} Not retrying; checking Railway instead.` });
+        this.record({ action: kind, outcome: "unconfirmed", deploymentId: id, detail: `No clear answer from Railway (${(result.err?.message ?? "unknown error").replace(/\.$/, "")}), so it may or may not have been applied. Not retrying; checking Railway instead.` });
       }
       this.version++;
     } finally {
@@ -377,7 +383,10 @@ export class ContainerController {
         action: "reconcile",
         outcome: "acknowledged",
         deploymentId: "deploymentId" in op ? op.deploymentId : undefined,
-        detail: `Owner allowed actions again without confirmation that the ${op.kind} reached Railway. Still watching for it.`,
+        detail:
+          op.kind === "start"
+            ? "Owner allowed actions again without confirmation that the start reached Railway. Nothing was resent. If it did reach Railway, its deployment may still appear; still watching for it."
+            : "Owner allowed actions again without confirmation that the stop reached Railway. Nothing was resent. If it did reach Railway, the deployment may still be removed; still watching for it.",
       });
       this.version++;
       return this.snapshot();

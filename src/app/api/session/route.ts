@@ -1,6 +1,6 @@
 import { ConfigError, loadAuthConfig } from "@/server/config";
 import { clientKey, json, readJsonBody, sameOrigin, sessionCookie } from "@/server/http";
-import { createSessionToken, LoginThrottle, passphraseMatches, revokeSessions } from "@/server/session";
+import { createSessionToken, LoginThrottle, passphraseMatches, revokeSessions, sessionsNotBefore } from "@/server/session";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +39,9 @@ export async function POST(req: Request): Promise<Response> {
   throttle.succeed(client);
 
   const res = json(200, { ok: true });
-  res.headers.append("Set-Cookie", sessionCookie(createSessionToken(auth.sessionSecret)));
+  // Issued strictly after any sign-out, even one in the same millisecond.
+  const issuedAt = Math.max(Date.now(), sessionsNotBefore() + 1);
+  res.headers.append("Set-Cookie", sessionCookie(createSessionToken(auth.sessionSecret, issuedAt)));
   return res;
 }
 

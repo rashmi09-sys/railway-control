@@ -89,7 +89,8 @@ What the user sees is `derivePhase(observation, pending, now)`:
    Any ambiguous write ──▶ reconciling   (Start and Stop blocked; never retried)
      ├─ evidence on a post-write read ──▶ tracked as accepted
      ├─ no evidence after 20s/60s/120s ──▶ same phase, decision offered to the owner
-     └─ "Allow actions again" (fresh read, matching operation ID) ──▶ actions return; late-arrival watch
+     └─ "Allow actions again" (fresh read, matching operation ID, risk shown) ──▶ actions return; nothing is sent;
+                                                                              late-arrival watch
 
    Reads failing or rate-limited ──▶ phase unchanged, marked "last known"; Start and Stop blocked with a reason
 ```
@@ -148,7 +149,8 @@ Tabs share one upstream read per 2.5 seconds. On Hobby, one open tab at rest is 
 ## Limitations
 
 - **One process.** Two replicas would each have their own lock, and two simultaneous Starts could both pass the read-before-write check. The fix is a shared lock, such as a Postgres advisory lock.
-- **State is lost on restart.** The pending operation, session revocations and the activity list all live in memory. `{"evt":"audit"}` lines in Railway's logs are the durable copy.
+- **State is lost on restart.** The pending operation and the activity list live in memory. `{"evt":"audit"}` lines in Railway's logs are the durable copy.
+- **A restart signs the owner out.** Sessions are bound to the process (ENGINEERING-DECISIONS #7), so no signed-out cookie can come back after a restart.
 - **The timeline shows what was observed.** A status that lasts less than one poll interval may not appear.
 - **Reachability means *this server* can reach the domain.** It says nothing about reachability from anywhere else. The probe runs inline with a read, at most every 30 seconds, and only while Railway reports the deployment as running.
 - **No cancel** for an in-progress build.
