@@ -258,6 +258,16 @@ Read check passed. Nothing was changed.
 
 Go through these in order. For each one, write the time and what you saw in `docs/TESTING.md` → **Live evidence**. If something differs from **Expect**, stop and note exactly what you saw. That's a useful finding, not a failure on your part.
 
+### Live status (observed 30 Nov 2026)
+
+| Check | Result |
+|---|---|
+| Build and deploy from GitHub (`main`) on Railway | ✅ Deployment **Active**, Node 22, 1 replica, US West |
+| `GET /api/health` on the public domain | ✅ `{"ok":true}` |
+| `/` with the token and owner secrets unset | ✅ Fails closed: "This app isn't configured yet". No setting is named on the page. |
+| Target service (`deploy-orchestra/demo-app/api`) deployed alongside | ✅ Online |
+| Read / Start / Stop / Restart against the target | ⏳ **Not run.** The account is on Railway's Limited Trial: project tokens need a verified account, and outbound network access is restricted. Both need a verified account or the Hobby plan. |
+
 ### Acceptance criteria (all ⏳ PENDING until observed on your account)
 
 | Flow | Passes when | Steps |
