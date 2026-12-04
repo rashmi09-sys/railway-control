@@ -1,6 +1,6 @@
 # Interview prep
 
-Every claim below can be pointed to in the code. Where something isn't proven, say so: live Railway validation is ⏳ PENDING until DEPLOY.md Part 8 has run.
+Every claim below can be pointed to in the code. Where something isn't proven, say so. Live Railway validation ran on 4 Dec 2026 (DEPLOY.md Part 8, "Live run"); the cross-origin 403 was not observed live and rests on the route tests.
 
 ## Read these before the interview (in this order, about 45 minutes)
 

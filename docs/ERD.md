@@ -1,6 +1,6 @@
 # ERD: Railway Control
 
-**Status:** built and tested locally against a simulated Railway. Live validation is ⏳ PENDING (DEPLOY.md Part 8).
+**Status:** built and tested locally against a simulated Railway, then validated live on Railway on 4 Dec 2026: Read, Stop, Start and Restart against a real container, plus signed-out and header checks (DEPLOY.md Part 8, "Live run").
 **Author:** Rashmi Basavaraj · **Updated:** 2026-11-07
 
 ## Background

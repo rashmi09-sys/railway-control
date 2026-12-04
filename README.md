@@ -6,7 +6,7 @@ Start and stop one container on Railway through its public GraphQL API, and see 
 
 ![Running state](docs/screenshots/current/d05-running.png)
 
-<sub>Screenshots are of the real UI in **mock mode** (Railway simulated, as the banner says). They are not evidence of live control. The app is deployed on Railway and passes its health check, but live Start/Stop is ⏳ PENDING (docs/DEPLOY.md Part 8, "Live status").</sub>
+<sub>Screenshots are of the real UI in **mock mode** (Railway simulated, as the banner says). Live on Railway: **https://railway-control-production-3005888e.up.railway.app** (owner sign-in). Read, Stop, Start and Restart were run against a real container on 4 Dec 2026 and matched Railway's dashboard: see docs/DEPLOY.md Part 8, "Live run".</sub>
 
 ## What it does
 

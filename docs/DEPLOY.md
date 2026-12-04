@@ -266,9 +266,25 @@ Go through these in order. For each one, write the time and what you saw in `doc
 | `GET /api/health` on the public domain | ✅ `{"ok":true}` |
 | `/` with the token and owner secrets unset | ✅ Fails closed: "This app isn't configured yet". No setting is named on the page. |
 | Target service (`deploy-orchestra/demo-app/api`) deployed alongside | ✅ Online |
-| Read / Start / Stop / Restart against the target | ⏳ **Not run.** The account is on Railway's Limited Trial: project tokens need a verified account, and outbound network access is restricted. Both need a verified account or the Hobby plan. |
+| Read / Start / Stop / Restart against the target | Not possible on the Limited Trial (no project tokens, restricted outbound network). Run on 4 Dec after upgrading to Hobby: see below. |
 
-### Acceptance criteria (all ⏳ PENDING until observed on your account)
+### Live run (observed 4 Dec 2026, Hobby plan, project token)
+
+Target: service `target-api` (`6f5ac6d1-…`) in project `railway-control-test`, environment `production`. Times are the app's timeline (IST). Each result was checked against the target's Deployments tab in Railway's dashboard.
+
+| Flow | App showed | Railway dashboard showed | Result |
+|---|---|---|---|
+| **Read** | *Running*; deployment `0100b513` SUCCESS | **ACTIVE**: `0100b513-ae53-487e-877b-401e4276ea2b` | ✅ same ID and status |
+| **Stop** | The dialog named `0100b513-ae53-487e-877b-401e4276ea2b`. *Stop requested* → *Removing* (+1 s) → *Removed* (+34 s) → *Stopped* | "Service is offline. There is no active deployment"; `0100b513` **REMOVED**; service kept | ✅ |
+| **Start** | *Requested* 17:06:23 → *Initializing* +0 s → *Building* +4 s → *Deploying* +24 s → *Active* +30 s → *Running*; new deployment `d50e8bcb`, "via this app" | **ACTIVE**: `d50e8bcb-b885-4e10-b5f0-d5acb18160e9`; target **Online** | ✅ |
+| **Restart** (Stop, then Start) | New ID `d50e8bcb` running; `0100b513` stays REMOVED in History | Same two deployments, same statuses | ✅ |
+| **Signed-out access** (browser fetch, cookies omitted) | `/` redirects to sign-in; `GET /api/state` **401**; `POST /api/container` **401** | n/a | ✅ |
+| **Headers on `/login`** | CSP includes `frame-ancestors 'none'`; HSTS `max-age=31536000`; `X-Frame-Options: DENY` | n/a | ✅ |
+| **No token in responses** | The signed-in page HTML and the `/api/state` JSON contain none of: token, authorization, bearer, Project-Access | n/a | ✅ |
+
+Not observed live: A4 (cross-origin POST returns 403). A browser cannot read the status of a cross-origin request, and this sandbox couldn't reach the domain with curl. It is covered by the route tests. The target has no public domain, so "the URL answers" was judged from Railway's **Online** status rather than an HTTP request.
+
+### Acceptance criteria
 
 | Flow | Passes when | Steps |
 |---|---|---|
