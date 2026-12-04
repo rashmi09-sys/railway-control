@@ -69,7 +69,7 @@ These are things I can't settle from docs or schema; the live run answers them.
 
 ### Demonstrated (locally, with evidence in TESTING.md)
 - Every GraphQL document is valid against Railway's published schema (from `railwayapp/cli`), with no deprecated fields (`schema.test.ts`).
-- The full lifecycle, ambiguous writes, 429 handling, stale-data blocking, auth, revocation across restarts and body limits are covered: 152 unit/integration tests and 9 browser tests, three consecutive passes.
+- The full lifecycle, ambiguous writes, 429 handling, stale-data blocking, auth, revocation across restarts and body limits are covered: 159 unit/integration tests and 9 browser tests.
 - The token never appears in the client bundle, pages, API responses or logs (bundle scan, plus a production-style run from a fresh clone).
 
 ### Assumed (each one is checked by a named step)

@@ -125,6 +125,69 @@ export function lastAction(audit: AuditEntry[]): { entry: AuditEntry; title: str
   return { entry, title: auditTitle(entry), tone: auditTone(entry) };
 }
 
+export interface OperationStep {
+  key: "requested" | "answer" | "result";
+  label: string;
+  tone: Tone;
+  /** done: happened; current: waiting on it now; future: not reached. */
+  state: "done" | "current" | "future";
+  at: string | null;
+}
+export interface OperationTrack {
+  action: ActionKind;
+  steps: [OperationStep, OperationStep, OperationStep];
+  /** The worst tone on the track: what the operation amounts to so far. */
+  tone: Tone;
+}
+
+/**
+ * The latest Start or Stop as three facts from the activity log: this app
+ * requested it, Railway answered (accepted, rejected, or no clear answer),
+ * and the outcome Railway later reported (confirmed or failed), or the
+ * owner's decision to stop waiting. Nothing is inferred from timing.
+ */
+export function operationTrack(audit: AuditEntry[]): OperationTrack | null {
+  const chrono = [...audit].reverse(); // audit is newest first
+  let start = -1;
+  chrono.forEach((e, i) => {
+    if (e.outcome === "attempted" && e.action !== "reconcile") start = i;
+  });
+  if (start < 0) return null;
+  const op = chrono.slice(start);
+  const sent = op[0]!;
+  const action = sent.action as ActionKind;
+  const answer = op.find((e) => e.outcome === "accepted" || e.outcome === "rejected" || e.outcome === "unconfirmed") ?? null;
+  const observed = op.find((e) => e.outcome === "observed") ?? null;
+  const decision = op.find((e) => e.outcome === "acknowledged") ?? null;
+
+  const requested: OperationStep = { key: "requested", label: "Requested", tone: "idle", state: "done", at: sent.at };
+
+  let reply: OperationStep;
+  if (!answer) reply = { key: "answer", label: "Waiting for Railway", tone: "pending", state: "current", at: null };
+  else if (answer.outcome === "accepted") reply = { key: "answer", label: "Accepted", tone: "ok", state: "done", at: answer.at };
+  else if (answer.outcome === "rejected") reply = { key: "answer", label: "Rejected", tone: "err", state: "done", at: answer.at };
+  else reply = { key: "answer", label: "No clear answer", tone: "warn", state: "done", at: answer.at };
+
+  let result: OperationStep;
+  if (observed) {
+    const failed = observed.status === "FAILED" || observed.status === "CRASHED";
+    result = { key: "result", label: failed ? "Failed" : "Confirmed", tone: failed ? "err" : "ok", state: "done", at: observed.at };
+  } else if (answer?.outcome === "rejected") {
+    result = { key: "result", label: "Not applied", tone: "idle", state: "done", at: null };
+  } else if (decision) {
+    result = { key: "result", label: "Owner decided", tone: "warn", state: "done", at: decision.at };
+  } else if (answer) {
+    result = { key: "result", label: "Confirming", tone: answer.outcome === "unconfirmed" ? "warn" : "pending", state: "current", at: null };
+  } else {
+    result = { key: "result", label: "Confirmed", tone: "idle", state: "future", at: null };
+  }
+
+  const rank: Record<Tone, number> = { idle: 0, ok: 1, pending: 2, warn: 3, err: 4 };
+  const steps: OperationTrack["steps"] = [requested, reply, result];
+  const tone = steps.filter((s) => s.state !== "future").reduce<Tone>((t, s) => (rank[s.tone] > rank[t] ? s.tone : t), "idle");
+  return { action, steps, tone };
+}
+
 /** Where the panel's data comes from, for labels that name the source. */
 export const sourceName = (simulated: boolean): string => (simulated ? "the Railway simulation" : "Railway");
 

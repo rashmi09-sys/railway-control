@@ -1,6 +1,6 @@
 /* Railway's deployment badge: 12px/18px, 500, uppercase, 4px 8px, radius 6 (measured). */
 .raw {
-  --c: var(--text-3);
+  --c: var(--text-2); /* 4.9:1 on the grey badge */
   --bg: var(--idle-soft);
   display: inline-block;
   font-family: var(--sans);

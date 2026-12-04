@@ -7,7 +7,7 @@ import styles from "./CopyButton.module.css";
  * Shows a short ID and copies the full one. Railway's dashboard has no
  * documented per-deployment URL, so the ID is how you find a deployment there.
  */
-export function CopyId({ value, label }: { value: string; label: string }) {
+export function CopyId({ value, label, full = false }: { value: string; label: string; full?: boolean }) {
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
   useEffect(() => {
     if (!copied) return;
@@ -18,7 +18,7 @@ export function CopyId({ value, label }: { value: string; label: string }) {
   return (
     <span className={styles.wrap}>
       <code className={styles.id} title={value}>
-        {value.slice(0, 8)}
+        {full ? value : value.slice(0, 8)}
       </code>
       <button
         type="button"

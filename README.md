@@ -48,7 +48,7 @@ npm run dev          # http://localhost:3000, sign in with local-demo-passphrase
 ## Test it
 
 ```bash
-npm run check        # typecheck · lint · 152 unit/integration tests · production build · client-bundle secret scan
+npm run check        # typecheck · lint · 159 unit/integration tests · production build · client-bundle secret scan
 npm run e2e          # 9 Playwright browser tests (set CHROME_PATH if Chrome isn't found)
 npm run check:live-read   # read-only check against the real API (needs the CONTROL_* variables; DEPLOY.md Part 5)
 ```

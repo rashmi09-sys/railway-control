@@ -59,7 +59,7 @@ npm run check
 **Expected:** `npm ci` ends with `added … packages`. `npm run check` ends with these lines, among others:
 
 ```
-Tests  152 passed (152)
+Tests  159 passed (159)
 ✓ Compiled successfully
 Client bundle clean: 24 files scanned, 7 forbidden strings absent.
 ```

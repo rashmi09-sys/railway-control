@@ -23,7 +23,7 @@ Every claim below can be pointed to in the code. Where something isn't proven, s
 | 7–11 | **3. GraphQL lifecycle** | `operations.ts`; `schema.test.ts` | Start = `serviceInstanceDeployV2` (returns the ID we track). Stop = `deploymentRemove` (same call as `railway down`). One read per poll includes `activeDeployments` and `instances { status }`. |
 | 11–18 | **4. Uncertain writes** | `client.ts` `ambiguous`; `controller.write` → `resolvePending` → `acknowledge` → `checkLateWatch`; the decision screenshot | Never retried, never assumed failed. Resolved by evidence (a new ID, or `REMOVING`) using a write epoch. The owner decision sends nothing and states the duplicate risk. |
 | 18–22 | **5. Security and reliability** | `session.ts`, `http.ts`, `next.config.ts`; `blockActions`; `pollInterval` | Token server-only. `__Host-` HttpOnly cookie bound to the process. Origin check. 2 KB JSON bodies. Login throttle. Stale data blocks actions. Polling sized to the rate limit, and 429 → stop until `Retry-After`. |
-| 22–25 | **6. Testing** | `npm run check`; test names; e2e | Mock mode over the *same transport*. 152 unit/integration tests and 9 e2e. Schema validation against Railway's published schema. Honest gap: nothing live yet. |
+| 22–25 | **6. Testing** | `npm run check`; test names; e2e | Mock mode over the *same transport*. 159 unit/integration tests and 9 e2e. Schema validation against Railway's published schema. Live Read/Stop/Start/Restart verified on Railway (DEPLOY.md Part 8). |
 | 25–28 | **7. Trade-offs** | ERD "What changes at scale" | One replica, in-memory state, no DB or queue, and why each was the right call *for this scope*. |
 | 28–30 | **8. Another week** | — | The list below. |
 

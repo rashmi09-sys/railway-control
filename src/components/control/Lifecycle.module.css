@@ -4,7 +4,7 @@
 
 /* ── Track: horizontal by default ── */
 .rail {
-  --node: 18px;
+  --node: 20px;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -33,8 +33,14 @@
   border-radius: 1px;
   background: var(--border-strong);
 }
+/* Travelled segments take the panel's state colour; the one being waited on is dashed. */
 .step[data-kind="observed"]:not(:last-child)::after {
-  background: color-mix(in srgb, var(--text-2) 55%, transparent);
+  background: color-mix(in srgb, var(--tone, var(--text-2)) 70%, transparent);
+}
+.step[data-kind="current"]:not(:last-child)::after {
+  height: 0;
+  background: none;
+  border-top: 2px dashed var(--border-control);
 }
 
 .node {

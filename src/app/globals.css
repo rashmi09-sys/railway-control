@@ -22,7 +22,7 @@
 
   --text: #ffffff;
   --text-2: #a1a0ab;
-  --text-3: #878593;
+  --text-3: #918f9d; /* 4.8:1 on the raised hover row (WCAG AA) */
   --text-4: #545260;
 
   --accent: #853bce;
@@ -32,9 +32,9 @@
   --on-accent: #ffffff;
 
   --ok: hsl(152 38% 60%);
-  --pending: hsl(270 70% 65%);
+  --pending: hsl(270 70% 68%); /* 5.0:1 on --pending-soft */
   --warn: #eac153;
-  --err: hsl(1 62% 60%);
+  --err: hsl(1 62% 65%); /* 4.8:1 on raised rows */
   --idle: #878593;
   --dot-ok: #42946e;
 

@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export default async function Login() {
   if (await isSignedIn()) redirect("/");
   return (
-    <Shell top={<TopBar signedIn={false} />} narrow>
+    <Shell mock={process.env.RAILWAY_MODE === "mock"} top={<TopBar signedIn={false} />} narrow>
       <section className={styles.card} aria-labelledby="login-title">
         <h1 id="login-title" className={styles.title}>
           Sign in

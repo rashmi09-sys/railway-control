@@ -77,7 +77,7 @@ Recorded 2026-11-07 (IST), Node 22.23.4, Next.js 16.4.5, Chrome for Testing 153.
 |---|---|---|---|
 | `npm run typecheck` | ✅ 0 errors | ✅ 0 errors | ✅ 0 errors (strict, `noUncheckedIndexedAccess`) |
 | `npm run lint` | ✅ 0 problems | ✅ 0 problems | ✅ 0 problems (`--max-warnings=0`) |
-| `npm test` | ✅ 104 passed, 7 files | ✅ 140 passed, 8 files | ✅ 146 passed (correctness pass); **152 passed, 8 files** after the workspace UI pass. No test removed. |
+| `npm test` | ✅ 104 passed, 7 files | ✅ 140 passed, 8 files | ✅ 146 passed (correctness pass); 152 after the workspace UI pass; **159 passed, 8 files** after the final UI refinement (operation-track tests added). No test removed. |
 | `npm run build` | ✅ | ✅ | ✅ clean production build |
 | `npm run check:bundle` | ✅ 39 files | ✅ 41 files | ✅ 41 files scanned, 7 forbidden strings absent |
 | `npm run e2e` | ✅ 6 passed ×3 | ✅ 9 passed ×3 | ✅ **9 passed, three consecutive runs (27/27)**, with new assertions in 2 of them |

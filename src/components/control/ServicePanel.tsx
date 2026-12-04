@@ -3,11 +3,13 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Command, ControlState, PhaseView } from "@/domain/types";
 import { actionReason, isInFlight, lever, leverLabel, phaseTone } from "../presentation";
-import { Button } from "../ui/Button";
+import { Button, LinkButton } from "../ui/Button";
+import { Callout } from "../ui/Callout";
 import { Elapsed } from "../ui/Time";
 import { Activity } from "./Activity";
 import { DeploymentsTab } from "./Deployments";
 import { Inspector } from "./Inspector";
+import { Operation } from "./Operation";
 import { ServiceIcon } from "./ServiceNode";
 import styles from "./ServicePanel.module.css";
 
@@ -42,7 +44,8 @@ export function ServicePanel({ state, view, sending, refreshing, act, refresh, r
   const leverState = view[kind];
   const reason = actionReason(state);
   const svc = state.observation!.service;
-  const explain = (tone === "warn" || tone === "err") && !view.acknowledge;
+  // A settled problem gets its own block with the next step; uncertainty keeps its decision callout.
+  const problem = (tone === "err" || view.phase === "restarting") && !view.acknowledge;
 
   const onTabKey = (e: KeyboardEvent<HTMLButtonElement>) => {
     const i = TABS.findIndex((t) => t.id === tab);
@@ -109,7 +112,6 @@ export function ServicePanel({ state, view, sending, refreshing, act, refresh, r
         </h1>
         {state.stale && <span className={styles.stale}>last known</span>}
       </div>
-      {explain && <p className={styles.detail}>{view.detail}</p>}
       <p id="action-reason" className={styles.reason}>
         {reason.text}
         {reason.waitingSince && (
@@ -119,6 +121,9 @@ export function ServicePanel({ state, view, sending, refreshing, act, refresh, r
           </span>
         )}
       </p>
+      <div className={styles.op}>
+        <Operation audit={state.audit} />
+      </div>
 
       <div className={styles.tabs} role="tablist" aria-label="Service views">
         {TABS.map((t) => (
@@ -144,6 +149,23 @@ export function ServicePanel({ state, view, sending, refreshing, act, refresh, r
       </div>
 
       <div className={styles.body}>
+        {problem && (
+          <Callout
+            tone={tone === "err" ? "err" : "warn"}
+            role="alert"
+            title={problemTitle(view.phase)}
+            action={
+              state.mode === "live" && (
+                <LinkButton href={svc.dashboardUrl} external>
+                  Open logs in Railway
+                </LinkButton>
+              )
+            }
+          >
+            <p>{view.detail}</p>
+            <p className={styles.next}>{nextStep(view.phase)}</p>
+          </Callout>
+        )}
         {banners}
         <div role="tabpanel" id={`tabpanel-${tab}`} aria-labelledby={`tab-${tab}`} className={styles.tabpanel}>
           {tab === "deployments" && <DeploymentsTab state={state} view={view} sending={sending} act={act} />}
@@ -153,4 +175,17 @@ export function ServicePanel({ state, view, sending, refreshing, act, refresh, r
       </div>
     </section>
   );
+}
+
+function problemTitle(phase: PhaseView["phase"]): string {
+  if (phase === "crashed") return "The container crashed";
+  if (phase === "restarting") return "The container keeps restarting";
+  return "The deployment failed";
+}
+
+/** One sentence on what the owner can do about a settled problem. */
+function nextStep(phase: PhaseView["phase"]): string {
+  if (phase === "crashed") return "Start again deploys a fresh copy. Remove crashed deployment stops it without starting another.";
+  if (phase === "restarting") return "Railway is restarting the container on its own. Stop it if it keeps exiting.";
+  return "Fix the cause shown in Railway's logs, then Start again deploys a fresh copy.";
 }

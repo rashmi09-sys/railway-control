@@ -12,27 +12,25 @@
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 8px;
-}
-/* Same anatomy as Railway's deployment rows: frame + inset card. */
-.item {
-  padding: 4px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
+  overflow: hidden;
 }
-.entry {
-  border-radius: 6px;
+/* A log, not a stack of cards: one bordered list, hairline dividers. */
+.item + .item {
+  border-top: 1px solid var(--border);
+}
+.entry[open] {
   background: var(--raised);
 }
 .row {
   display: grid;
-  grid-template-columns: 84px 148px minmax(0, 1fr) 12px;
+  grid-template-columns: 84px 160px minmax(0, 1fr) 12px;
   align-items: center;
   gap: 16px;
-  padding: 12px;
+  padding: 11px 14px;
   cursor: pointer;
   list-style: none;
-  border-radius: 6px;
   transition: background-color 120ms ease;
 }
 .row::-webkit-details-marker {
@@ -71,12 +69,21 @@
 .entry[open] .chev {
   transform: rotate(45deg);
 }
+.rawTitle {
+  padding: 2px 14px 6px 114px; /* aligned with the pill column */
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
 .raw {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: 4px 16px;
+  align-items: center;
+  gap: 6px 16px;
   margin: 0;
-  padding: 4px 12px 14px 112px; /* aligned with the pill column */
+  padding: 0 14px 14px 114px;
   font-size: 12px;
 }
 .raw dt {
@@ -122,7 +129,8 @@
   .what { grid-area: what; }
   .chev { grid-area: chev; }
   .detail { grid-area: detail; }
-  .raw {
-    padding: 4px 12px 14px;
+  .raw,
+  .rawTitle {
+    padding-left: 14px;
   }
 }

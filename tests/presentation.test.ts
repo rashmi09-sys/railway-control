@@ -8,6 +8,7 @@ import {
   lastAction,
   lever,
   leverLabel,
+  operationTrack,
   phaseLabel,
   phaseTone,
   deploymentRows,
@@ -223,5 +224,42 @@ describe("polling summary", () => {
     expect(pollingSummary(state({ nextPollMs: 3000 }))).toBe("Every 3s while open");
     expect(pollingSummary(state({ nextPollMs: 180_000 }))).toBe("Every 3 min while open");
     expect(pollingSummary(state({ rateLimitedUntil: AT }))).toBe("Paused by Railway's rate limit");
+  });
+});
+
+describe("operation track: requested, Railway's answer, outcome", () => {
+  const e = (outcome: AuditEntry["outcome"], over: Partial<AuditEntry> = {}): AuditEntry => ({ at: AT, action: "start", outcome, detail: "", ...over });
+  const labels = (audit: AuditEntry[]) => operationTrack(audit)?.steps.map((s) => `${s.label}:${s.state}`);
+
+  it("is absent before any Start or Stop", () => {
+    expect(operationTrack([])).toBeNull();
+    expect(operationTrack([e("observed", { action: "reconcile" })])).toBeNull();
+  });
+  it("waits on Railway's answer right after sending", () => {
+    expect(labels([e("attempted")])).toEqual(["Requested:done", "Waiting for Railway:current", "Confirmed:future"]);
+  });
+  it("accepted, then confirmed by an observed settled status", () => {
+    const audit = [e("observed", { status: "SUCCESS" }), e("accepted"), e("attempted")]; // newest first
+    expect(labels(audit)).toEqual(["Requested:done", "Accepted:done", "Confirmed:done"]);
+    expect(operationTrack(audit)?.tone).toBe("ok");
+  });
+  it("an observed failure is a failed outcome, not a confirmation", () => {
+    const t = operationTrack([e("observed", { status: "FAILED" }), e("accepted"), e("attempted")]);
+    expect(t?.steps[2].label).toBe("Failed");
+    expect(t?.tone).toBe("err");
+  });
+  it("no clear answer stays uncertain until evidence or the owner decides", () => {
+    expect(labels([e("unconfirmed"), e("attempted")])).toEqual(["Requested:done", "No clear answer:done", "Confirming:current"]);
+    expect(operationTrack([e("unconfirmed"), e("attempted")])?.tone).toBe("warn");
+    expect(labels([e("acknowledged"), e("unconfirmed"), e("attempted")])?.[2]).toBe("Owner decided:done");
+  });
+  it("a rejection is never shown as pending", () => {
+    expect(labels([e("rejected"), e("attempted")])).toEqual(["Requested:done", "Rejected:done", "Not applied:done"]);
+  });
+  it("only the latest operation is tracked", () => {
+    const audit = [e("attempted", { action: "stop" }), e("observed", { status: "SUCCESS" }), e("accepted"), e("attempted")];
+    const t = operationTrack(audit);
+    expect(t?.action).toBe("stop");
+    expect(t?.steps[1].state).toBe("current");
   });
 });

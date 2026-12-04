@@ -1,0 +1,76 @@
+/* One line: "START  ● Requested 17:06:23 ── ● Accepted +1s ── ○ Confirming". */
+.op {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.kind {
+  flex: none;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 0;
+  min-width: 0;
+}
+.step {
+  --c: var(--text-3);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.step + .step::before {
+  content: "";
+  width: 20px;
+  height: 1px;
+  margin: 0 10px;
+  background: var(--border-control);
+}
+.step[data-tone="ok"] { --c: var(--ok); }
+.step[data-tone="pending"] { --c: var(--pending); }
+.step[data-tone="warn"] { --c: var(--warn); }
+.step[data-tone="err"] { --c: var(--err); }
+
+.mark {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c);
+  flex: none;
+}
+.step[data-state="current"] .mark {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--c);
+}
+.step[data-state="future"] .mark {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border-control);
+}
+.step[data-state="future"] .label {
+  color: var(--text-4);
+}
+.step[data-tone="warn"] .label,
+.step[data-tone="err"] .label,
+.step[data-state="current"] .label {
+  color: var(--c);
+}
+.at {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-3);
+}

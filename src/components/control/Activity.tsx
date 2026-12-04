@@ -1,6 +1,7 @@
 import type { AuditEntry } from "@/domain/types";
 import { clock } from "../format";
 import { auditTitle, auditTone } from "../presentation";
+import { CopyId } from "../ui/CopyButton";
 import { StatusPill } from "../ui/StatusPill";
 import styles from "./Activity.module.css";
 
@@ -51,6 +52,7 @@ function row(e: AuditEntry, i: number) {
           <span className={styles.detail}>{e.detail}</span>
           <span className={styles.chev} aria-hidden="true" />
         </summary>
+        <p className={styles.rawTitle}>Technical details</p>
         <dl className={styles.raw}>
           <dt>time</dt>
           <dd>
@@ -68,7 +70,7 @@ function row(e: AuditEntry, i: number) {
             <>
               <dt>deployment</dt>
               <dd>
-                <code>{e.deploymentId}</code>
+                <CopyId value={e.deploymentId} label="deployment ID" full />
               </dd>
             </>
           )}

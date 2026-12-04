@@ -4,12 +4,12 @@
    a workspace, so it gets 336px (the 288px node plus 24px each side), not 36%. */
 .workspace {
   display: grid;
-  grid-template-columns: 336px minmax(0, 1fr);
+  grid-template-columns: 264px minmax(0, 1fr);
   min-height: calc(100vh - 56px - 40px);
 }
 .canvas {
   position: relative;
-  padding: 48px 24px 24px;
+  padding: 32px 16px 24px;
 }
 .canvas > * {
   position: sticky;
