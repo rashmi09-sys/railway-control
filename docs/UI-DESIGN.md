@@ -9,7 +9,9 @@ It is a companion, not a clone:
 - only tabs that work here.
 
 Screenshots:
-- `docs/screenshots/current/`: 38 states, desktop (1280×860) and phone (390×844), mock mode.
+- `docs/screenshots/live/`: the deployed app on real Railway (4 Dec 2026).
+- `docs/screenshots/simulated/`: every state of the final UI in mock mode, desktop 1440×900 at 2×.
+- `docs/screenshots/before-refinement/`: 38 states of the design before the final UI pass, desktop and phone.
 - `docs/screenshots/previous/`: the design this replaced.
 - `compare-*.png`: the two side by side.
 

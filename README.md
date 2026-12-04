@@ -4,9 +4,11 @@ Start and stop one container on Railway through its public GraphQL API, and see 
 
 *An independent take-home for Railway's Senior Full-Stack Engineer (Product) role. Not an official Railway product; no Railway code, logo or assets are used.*
 
-![Running state](docs/screenshots/current/d05-running.png)
+**Live on Railway:** https://railway-control-production-3005888e.up.railway.app (owner sign-in). Read, Stop, Start and Restart were run against a real container on 4 Dec 2026, twice (before and after the final UI pass), and matched Railway's dashboard by deployment ID: [docs/DEPLOY.md, Part 8](docs/DEPLOY.md#live-run-observed-4-dec-2026-hobby-plan-project-token).
 
-<sub>Screenshots are of the real UI in **mock mode** (Railway simulated, as the banner says). Live on Railway: **https://railway-control-production-3005888e.up.railway.app** (owner sign-in). Read, Stop, Start and Restart were run against a real container on 4 Dec 2026 and matched Railway's dashboard: see docs/DEPLOY.md Part 8, "Live run".</sub>
+![Live: running on Railway after a Start from this app](docs/screenshots/live/LIVE-06-running-after-start.jpg)
+
+<sub>**Live**, real Railway (the green "Live" badge): a Start from this app went Requested → Accepted by Railway (+1s) → Confirmed (+21s), deployment `007da5fe`.</sub>
 
 ## What it does
 
@@ -16,10 +18,12 @@ Start and stop one container on Railway through its public GraphQL API, and see 
 
 | | |
 |---|---|
-| ![Deploying](docs/screenshots/current/d04-deploying.png) | ![Confirm stop](docs/screenshots/current/d06-confirm-stop.png) |
-| ![Start not confirmed: owner decision](docs/screenshots/current/d10b-decision.png) | ![Token rejected: last known state, actions blocked](docs/screenshots/current/d11-unauthorized.png) |
+| ![Live: the Stop dialog names the deployment Railway shows as Active](docs/screenshots/live/LIVE-02-stop-confirmation.jpg) | ![Live: stopping, accepted by Railway, confirming](docs/screenshots/live/LIVE-03-stopping.jpg) |
+| **Live.** Stop names the exact deployment it removes. | **Live.** Accepted by Railway is not the same as done: the app waits for Railway to report Removed. |
+| ![Simulated: a start with no clear answer asks the owner](docs/screenshots/simulated/14-error-start-not-confirmed.png) | ![Simulated: a failed deployment with the next step](docs/screenshots/simulated/11-error-start-failed.png) |
+| **Simulated** (Mock mode banner). A start with no clear answer is never retried; the owner decides. | **Simulated.** A failed deployment says what happened and what to do next. |
 
-All 38 states, at desktop and phone sizes: [`docs/screenshots/current/`](docs/screenshots/current).
+All screens: live in [`docs/screenshots/live/`](docs/screenshots/live), simulated failure states in [`docs/screenshots/simulated/`](docs/screenshots/simulated). The previous design is in `docs/screenshots/before-refinement/`.
 
 ## Run it locally (mock mode, about 2 minutes)
 

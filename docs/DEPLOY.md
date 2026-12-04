@@ -284,6 +284,22 @@ Target: service `target-api` (`6f5ac6d1-…`) in project `railway-control-test`,
 
 Not observed live: A4 (cross-origin POST returns 403). A browser cannot read the status of a cross-origin request, and this sandbox couldn't reach the domain with curl. It is covered by the route tests. The target has no public domain, so "the URL answers" was judged from Railway's **Online** status rather than an HTTP request.
 
+### Live re-run after the final UI pass (observed 4 Dec 2026, 19:02–19:07 IST)
+
+Commit `16e3eb6` was deployed by Railway from `main`, then the same flows were run again on the live app. Screenshots: [`docs/screenshots/live/`](screenshots/live). Every result was checked against target-api's Deployments tab in Railway's dashboard.
+
+| Flow | App showed | Railway dashboard showed | Result |
+| --- | --- | --- | --- |
+| **Read** | *Running*; deployment `69bad460` SUCCESS | **ACTIVE**: `69bad460-36cb-42d3-96b2-78de802f1267` | ✅ |
+| **Stop** | Dialog named `69bad460-36cb-42d3-96b2-78de802f1267`. Strip: Requested 19:03:21 → Accepted +2s → Confirmed +35s. Lifecycle ended *Removed*; headline *Stopped* | "There is no active deployment for this service"; `69bad460` **REMOVED**; service kept | ✅ |
+| **Start** | Strip: Requested 19:05:30 → Accepted +1s → Confirmed +21s. Lifecycle Requested → Initializing → Building +4s → Deploying +14s → Active +20s; new deployment `007da5fe`, "via this app" | **ACTIVE**: `007da5fe-2ba0-4457-804c-7c8b997e2ef0`; `69bad460` stays **REMOVED** | ✅ |
+| **Restart** (Stop, then Start) | New ID `007da5fe` running; the activity log's technical details show the same full ID | Same IDs and statuses | ✅ |
+| **Signed-out access** (cookies omitted) | `/` redirects to sign-in; `GET /api/state` **401**; `POST /api/container` **401** | n/a | ✅ |
+| **Headers on `/login`** | CSP with `frame-ancestors 'none'`; HSTS `max-age=31536000`; `X-Frame-Options: DENY` | n/a | ✅ |
+| **No token in responses** | Page HTML and `/api/state` contain none of: token, authorization, bearer, Project-Access | n/a | ✅ |
+
+Same limits as the first run: the cross-origin 403 (A4) was not observed live, and target-api has no public URL.
+
 ### Acceptance criteria
 
 | Flow | Passes when | Steps |

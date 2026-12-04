@@ -96,7 +96,7 @@ E2E covers:
 
 ### Visual QA
 
-`docs/screenshots/current/` (the workspace UI) and `docs/screenshots/previous/` (the card UI it replaced) are captured by a Playwright script against five mock servers (happy, fail, crash, restarting, lost-start), at 1280×860 and 390×844, at 2× scale.
+`docs/screenshots/simulated/` (the final UI), `docs/screenshots/before-refinement/` (the workspace UI before the final pass) and `docs/screenshots/previous/` (the card UI it replaced) are captured by a Playwright script against five mock servers (happy, fail, crash, restarting, lost-start), at 1280×860 and 390×844, at 2× scale.
 - **Real flows:** login, loading, stopped, deploying, running, the confirm dialog, stopping, stopped after a stop, an activity row opened to its raw fields, failed, crashed, restarting (a crash-looping instance under `SUCCESS`), confirming, and not confirmed.
 - **Network-intercepted fixtures:** unauthorized, rate-limited, Railway unreachable, no data, an empty service, and this app offline. Each fixture is a real `/api/state` response with one field changed, and it **mirrors the server contract** (`blockActions`). If a fixture showed an enabled Start that the server would never send, it would be a false screenshot.
 - **Comparisons:** `compare-*.png` puts the old and new UI side by side for the same state.
