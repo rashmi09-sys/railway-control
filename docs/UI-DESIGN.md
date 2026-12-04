@@ -13,7 +13,7 @@ Screenshots:
 - `docs/screenshots/simulated/`: every state of the final UI in mock mode, desktop 1440×900 at 2×.
 - `docs/screenshots/before-refinement/`: 38 states of the design before the final UI pass, desktop and phone.
 - `docs/screenshots/previous/`: the design this replaced.
-- `compare-*.png`: the two side by side.
+- `before-refinement/compare-*.png`: an earlier pair of designs side by side.
 
 ## Layout, as in Railway's project view
 
@@ -35,7 +35,7 @@ header (56px): mark · project / environment / service ............ Simulated ·
 └──────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Canvas/panel split (final layout pass).** The canvas is a fixed 336px column: the 288px node plus 24px each side, or 280px below 1180px. The node sits at the top, beside the panel's header. The service panel takes all the remaining width, about 74% at 1280px, up from 64%.
+**Canvas/panel split.** *Final UI (4 Dec 2026): the column is 264px and the node 120px tall, so the panel gets more room; the reasoning below is unchanged.* In the previous pass the canvas was a fixed 336px column: the 288px node plus 24px each side, or 280px below 1180px. The node sits at the top, beside the panel's header. The service panel takes all the remaining width, about 74% at 1280px, up from 64%.
 
 Options I considered:
 - **A resizable splitter.** Rejected: drag code plus keyboard handling, for one service nobody needs to resize around.

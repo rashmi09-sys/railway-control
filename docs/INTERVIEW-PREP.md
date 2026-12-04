@@ -83,7 +83,7 @@ Every claim below can be pointed to in the code. Where something isn't proven, s
 
 ## Weaknesses, said plainly
 
-- **Not yet run against the live API.** Project-token mutation scope, real headers and timings are open (ERD "Open questions").
+- **Live coverage is the happy path.** Read, Stop, Start and Restart ran live (DEPLOY.md Part 8). Not observed live: rate-limit headers, a cross-origin 403, Railway's logs, and any failure state (those are tested against the simulator).
 - **One replica.** An unconfirmed write and the activity list are lost on restart, and a restart signs the owner out.
 - **The CSP keeps `'unsafe-inline'` for scripts.** That's Next.js bootstrap. No user HTML is rendered, and `connect-src 'self'`.
 - **A GraphQL error inside a 200 on a mutation is treated as a definite rejection.** It's an assumption: Railway doesn't document partial application.

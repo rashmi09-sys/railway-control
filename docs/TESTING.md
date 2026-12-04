@@ -6,7 +6,7 @@
 |---|---|---|
 | **Local, simulated Railway** | The app's logic, UI and failure handling behave correctly against a mock that speaks the same GraphQL over the same transport | ✅ Recorded below |
 | **Static verification against Railway's sources** | Every query and mutation is valid against Railway's own schema, the status enum matches, and token and rate-limit handling match the published docs | ✅ Recorded below, with dates |
-| **Live Railway API and deployed app** | It actually works on Railway with a real token | ⏳ **Not yet run.** Nothing in this repo claims otherwise. Fill in *Live evidence* using DEPLOY.md Parts 5–8. |
+| **Live Railway API and deployed app** | It actually works on Railway with a real token | ✅ **Run on 4 Dec 2026, twice** (before and after the final UI pass): Read, Stop, Start, Restart and signed-out checks, matched to Railway's dashboard by deployment ID (DEPLOY.md Part 8). Checks not observed live stay ⏳ in *Live evidence* below. |
 
 ## How to run
 
@@ -99,14 +99,14 @@ E2E covers:
 `docs/screenshots/simulated/` (the final UI), `docs/screenshots/before-refinement/` (the workspace UI before the final pass) and `docs/screenshots/previous/` (the card UI it replaced) are captured by a Playwright script against five mock servers (happy, fail, crash, restarting, lost-start), at 1280×860 and 390×844, at 2× scale.
 - **Real flows:** login, loading, stopped, deploying, running, the confirm dialog, stopping, stopped after a stop, an activity row opened to its raw fields, failed, crashed, restarting (a crash-looping instance under `SUCCESS`), confirming, and not confirmed.
 - **Network-intercepted fixtures:** unauthorized, rate-limited, Railway unreachable, no data, an empty service, and this app offline. Each fixture is a real `/api/state` response with one field changed, and it **mirrors the server contract** (`blockActions`). If a fixture showed an enabled Start that the server would never send, it would be a false screenshot.
-- **Comparisons:** `compare-*.png` puts the old and new UI side by side for the same state.
+- **Comparisons:** `before-refinement/compare-*.png` puts an earlier pair of designs side by side for the same state.
 
 Issues found by looking, and fixed:
 - two stacked amber callouts in the decision state;
 - bold one-sentence callouts;
 - the service name wrapping mid-word on phones;
 - a settled lifecycle ending in a grey dot;
-- the "before" UI offering Start while the token was rejected (see `compare-d11-unauthorized.png`).
+- the "before" UI offering Start while the token was rejected (see `before-refinement/compare-d11-unauthorized.png`).
 
 Workspace UI pass, found by looking, and fixed:
 - the inspector's label column wrapped "Last read from the Railway simulation" over three lines and broke the domain mid-word;
@@ -209,19 +209,22 @@ A fresh clone was installed and built the way Railpack documents, then started w
 | `RAILWAY_MODE=mock` with `RAILWAY_ENVIRONMENT_ID` set | ✅ refused: the page shows the generic message, the log names the cause |
 | `npm audit --omit=dev` | ✅ 0 vulnerabilities |
 
-## Live evidence (fill in; leave ⏳ until seen)
+## Live evidence (observed 4 Dec 2026; ⏳ = not observed live)
 
 | Step (DEPLOY.md) | Observed at | Result / values |
 |---|---|---|
-| Part 5: read check: HTTP status, GraphQL errors | ⏳ | |
-| Part 5: `x-ratelimit-limit` / `-remaining` / `-reset` values | ⏳ | |
-| Part 5: `project`/`environment` names readable with a project token? | ⏳ | |
-| Part 7: app deployed, `/api/health` → `{"ok":true}` | ⏳ | |
-| Part 8: A1–A4 unauthenticated access refused | ⏳ | |
-| Part 8: B1–B4 live mode, correct service, headers logged | ⏳ | |
-| Part 8: C1 project token can run `serviceInstanceDeployV2` | ⏳ | |
-| Part 8: C3 time from Requested to Active | ⏳ | |
-| Part 8: C5 project token can run `deploymentRemove`; REMOVING → REMOVED observed | ⏳ | |
-| Part 8: C6 service still exists after Stop | ⏳ | |
-| Part 8: C7 second start gets a new deployment ID | ⏳ | |
-| Part 8: D1–D3 no token in responses, HTML or logs | ⏳ | |
+| Part 5: read check: HTTP status, GraphQL errors | ⏳ as a script | `check:live-read` was not run. The deployed app's live reads worked: correct service and deployment, no GraphQL errors (DEPLOY.md Part 8) |
+| Part 5: `x-ratelimit-limit` / `-remaining` / `-reset` values | ⏳ | Not observed live; the code follows Railway's documented headers |
+| Part 5: `project`/`environment` names readable with a project token? | ✅ 4 Dec | Yes: the app shows `railway-control-test / production` using a project token |
+| Part 7: app deployed, `/api/health` → `{"ok":true}` | ✅ 30 Nov, 4 Dec | `{"ok":true}` after every deploy |
+| Part 8: A1–A3 unauthenticated access refused | ✅ 4 Dec | `/` redirects to sign-in; `GET /api/state` 401; `POST /api/container` 401 |
+| Part 8: A4 cross-origin POST refused (403) | ⏳ | Not observable from a browser; covered by route tests |
+| Part 8: B1–B3 live mode, correct service | ✅ 4 Dec | "Live" badge; target-api and its active deployment match Railway's dashboard |
+| Part 8: B4 rate-limit headers logged | ⏳ | Railway's logs not inspected |
+| Part 8: C1 project token can run `serviceInstanceDeployV2` | ✅ 4 Dec | Accepted; returned deployment `d50e8bcb`, later `007da5fe` |
+| Part 8: C3 time from Requested to Active | ✅ 4 Dec | +30s and +20s (target built from GitHub source) |
+| Part 8: C5 project token can run `deploymentRemove`; REMOVING → REMOVED observed | ✅ 4 Dec | Accepted; REMOVED after ~34s and ~35s |
+| Part 8: C6 service still exists after Stop | ✅ 4 Dec | Railway: "There is no active deployment"; service and settings kept |
+| Part 8: C7 second start gets a new deployment ID | ✅ 4 Dec | `0100b513` → `d50e8bcb`; `69bad460` → `007da5fe`; old IDs stay REMOVED |
+| Part 8: D1–D2 no token in API responses or HTML | ✅ 4 Dec | None of: token, authorization, bearer, Project-Access |
+| Part 8: D3 no token in Railway's logs | ⏳ | Railway's logs not inspected; the bundle scan and local log tests cover it |

@@ -2,7 +2,7 @@
 
 This takes you from no Railway account to a deployed, verified app. No previous Railway experience is assumed. Allow about an hour.
 
-> **Status of this guide.** Everything here was prepared and checked *locally*. The app was built and run from a clean copy exactly as Railway's builder would, and checked against Railway's published docs. **Nothing has been run against your Railway account yet.** Each live result stays ⏳ in `docs/TESTING.md` until you see it and record it.
+> **Status of this guide.** Everything here was prepared and checked *locally*. The app was built and run from a clean copy exactly as Railway's builder would, and checked against Railway's published docs. **Parts 7–8 have since been run live on 4 Dec 2026** (see Part 8, "Live run" and "Live re-run"). Checks not observed live stay ⏳ in `docs/TESTING.md`.
 >
 > Dashboard wording changes from time to time. If a button here doesn't match exactly, use the nearest equivalent and note the difference.
 
@@ -386,7 +386,7 @@ Open the browser's developer tools (F12) → **Network** before C1.
 
 **Send me:** the filled-in *Live evidence* table from `docs/TESTING.md`, plus E03, E06, E08 and E15 as text, plus any step where what you saw differed from **Expect**. **Never send the token, the passphrase, the session secret, or a screenshot of the Variables tab.**
 
-After I've reviewed them, the real screenshots replace the mock-mode ones in the README, and the compliance table changes from ⏳ to ✅ only for rows you actually observed.
+Done on 4 Dec 2026: the README shows live screenshots, and `docs/TESTING.md` marks ✅ only the rows actually observed.
 
 ## Part 10: After the interview
 

@@ -15,7 +15,7 @@ I measured these in the owner's signed-in Railway dashboard on 2026-11-07, read-
 | Frame border | `rgba(255,255,255,.12)` | main bordered panel |
 | Text primary | `#FFFFFF` | titles, names |
 | Text secondary | `#A1A0AB` | nav labels, "Service is offline", search |
-| Text muted | `#878593` | inactive tabs, timestamps, empty-state text, badge text |
+| Text muted | `#878593` | inactive tabs, timestamps, empty-state text, badge text. *This app uses `#918f9d` instead, to meet WCAG AA (4.5:1) on raised rows; the REMOVED badge uses `#A1A0AB`.* |
 | Text dim | `#545260` | meta row ("Service offline", region) |
 | Primary button | `#853BCE` bg and border, white text | "+ New" |
 | Accent text | `#BF93EC`, 700 | "Deploy the repo …" link |

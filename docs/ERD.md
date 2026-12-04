@@ -57,11 +57,11 @@ They are the first things to add when the scope grows (below), and not before.
 
 ## Open questions
 
-These are things I can't settle from docs or schema; the live run answers them.
-1. Can a **project token** run both mutations? Railway's docs don't list per-mutation scopes. (DEPLOY.md C1 has a workspace-token fallback.)
-2. Which **rate-limit headers and values** does the live API return? The code reads `X-RateLimit-*` and `Retry-After` as documented.
-3. Is `Deployment.instances { status }` populated live? It drives *Restarting* (`SUCCESS` with a crash-looping container).
-4. How long do Start → Active and Stop → Removed take on this account?
+These are things I couldn't settle from docs or schema. The live runs on 4 Dec 2026 answered three of them.
+1. ~~Can a **project token** run both mutations?~~ **Answered: yes.** `serviceInstanceDeployV2` and `deploymentRemove` both succeeded with a project token (DEPLOY.md Part 8).
+2. Which **rate-limit headers and values** does the live API return? *Still open:* not observed live. The code reads `X-RateLimit-*` and `Retry-After` as documented.
+3. ~~Is `Deployment.instances { status }` populated live?~~ **Answered: yes.** The live Details tab shows the container as RUNNING.
+4. ~~How long do Start → Active and Stop → Removed take?~~ **Answered:** about 20–30s to Active (built from GitHub source) and about 35s to Removed.
 5. Is there, or could there be, an **idempotency key** on deploy mutations? That is the only real fix for duplicate deployments after an unclear write.
 6. Does a GraphQL error inside an HTTP 200 on a mutation ever mean "partially applied"? The app treats it as a definite rejection.
 
@@ -72,9 +72,11 @@ These are things I can't settle from docs or schema; the live run answers them.
 - The full lifecycle, ambiguous writes, 429 handling, stale-data blocking, auth, revocation across restarts and body limits are covered: 159 unit/integration tests and 9 browser tests.
 - The token never appears in the client bundle, pages, API responses or logs (bundle scan, plus a production-style run from a fresh clone).
 
+### Observed live (4 Dec 2026, DEPLOY.md Part 8)
+- Remove goes `REMOVING` → `REMOVED`, and the service and its configuration survive.
+- `serviceInstanceDeployV2` deploys the service's configured source again, with a new deployment ID.
+
 ### Assumed (each one is checked by a named step)
-- Remove goes `REMOVING` → `REMOVED`, and the service and its configuration survive. *Docs say so; DEPLOY C5–C6 check it.*
-- `serviceInstanceDeployV2` redeploys the configured image. *Railway's CLI uses it this way; C1/C7 check it.*
 - The controller runs as one replica. *DEPLOY Part 7 sets it.*
 - `X-Real-IP` is set by Railway's edge. *Railway docs; it only affects the login throttle key.*
 
